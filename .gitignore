@@ -1,0 +1,64 @@
+# ---- Claude sandbox local state ----
+.ssh/
+.claude-sandbox.state
+/workspace/*
+!/workspace/.gitkeep
+
+# ---- Env / secrets ----
+.env
+.env.*
+!.env.example
+*.local
+
+# ---- OS cruft ----
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+.AppleDouble
+.LSOverride
+Icon
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# ---- Editor / IDE ----
+# JetBrains (IntelliJ, CLion, GoLand, ...)
+.idea/
+*.iml
+*.iws
+*.ipr
+# VS Code
+.vscode/
+*.code-workspace
+.history/
+# Eclipse
+.project
+.classpath
+.settings/
+.metadata/
+# Vim / Neovim
+*.swp
+*.swo
+*~
+.*.sw[a-p]
+Session.vim
+# Emacs
+\#*\#
+.\#*
+# Sublime
+*.sublime-workspace
+*.sublime-project
+
+# ---- Temp / build / logs ----
+*.log
+*.tmp
+*.temp
+*.bak
+*.orig
+tmp/
+temp/
+*.pid
+*.seed

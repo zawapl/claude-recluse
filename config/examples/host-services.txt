@@ -1,0 +1,5 @@
+# Host services the agent may reach (claude -> host), forwarded through the
+# gateway. The agent connects to  <gateway-ip>:GWPORT  (default gateway ip is
+# 10.100.0.2). Format:  GWPORT:HOSTPORT[/proto]
+# Pass this file with:  --host-services <file>
+# 5432:5432      # reach Postgres running on your host at 10.100.0.2:5432

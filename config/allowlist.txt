@@ -1,0 +1,43 @@
+# Egress allowlist for the Claude container.
+#
+# One domain per line; subdomains are matched automatically (so `anthropic.com`
+# also covers `api.anthropic.com`). The agent can reach ONLY the IPs these
+# domains resolve to; everything else is dropped. Re-run your start command
+# after editing (it recreates the gateway).
+
+# --- Required for Claude Code itself ---
+api.anthropic.com          # Claude API requests
+claude.ai                  # claude.ai account authentication (terminal login)
+platform.claude.com        # Anthropic Console authentication
+downloads.claude.ai        # plugin downloads / native installer & updater
+storage.googleapis.com     # native installer & updater (older versions)
+raw.githubusercontent.com  # /release-notes changelog + plugin marketplace
+
+# --- Common developer tooling (trim to taste) ---
+github.com
+api.github.com
+codeload.github.com
+objects.githubusercontent.com
+registry.npmjs.org
+registry.yarnpkg.com
+
+# --- Java/Maven/Gradle (uncomment for the java sandbox) ---
+# repo.maven.apache.org
+# repo1.maven.org
+# services.gradle.org
+# plugins.gradle.org
+# jcenter.bintray.com
+
+# --- Rust/cargo (uncomment for the rust sandbox) ---
+# crates.io
+# static.crates.io
+# index.crates.io
+# static.rust-lang.org
+
+# --- Node/npm (registry.npmjs.org is already allowed above) ---
+# registry.yarnpkg.com is already allowed above
+# get.pnpm.io
+
+# --- Add your project's own dependency hosts below ---
+# deb.debian.org            # uncomment to let the agent apt-get inside the box
+# security.debian.org
