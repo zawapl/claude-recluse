@@ -6,8 +6,10 @@
 # this one, so everything common lives here:
 #   - Node.js + the Claude Code CLI
 #   - a non-root `claude` user with passwordless sudo (handy in a sandbox)
-#   - an SSH server, so you can connect with `ssh` / VS Code Remote-SSH / etc.
 #   - an entrypoint that routes all egress through the gateway container
+#
+# You attach to it interactively with `docker run -it` (see scripts/start.sh),
+# or open extra shells with `docker exec` (scripts/shell.sh).
 #
 # Built as: claude-sandbox:latest
 FROM node:22-bookworm-slim
@@ -18,7 +20,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         git curl ca-certificates gnupg \
-        openssh-server openssh-client \
+        openssh-client \
         iproute2 iputils-ping dnsutils \
         less ripgrep jq gosu sudo bash build-essential \
     && rm -rf /var/lib/apt/lists/*
@@ -37,14 +39,6 @@ RUN set -eux; \
     echo 'claude ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/claude; \
     chmod 0440 /etc/sudoers.d/claude
 
-# SSH server. Key-only auth; host keys are baked in so the fingerprint is
-# stable across container recreations of the same image.
-COPY sshd_config /etc/ssh/sshd_config.d/claude-sandbox.conf
-RUN mkdir -p /run/sshd /home/claude/.ssh \
-    && chmod 700 /home/claude/.ssh \
-    && chown -R claude:claude /home/claude/.ssh \
-    && ssh-keygen -A
-
 # Persisted Claude Code state lives under CLAUDE_CONFIG_DIR (mounted as a
 # volume at runtime), so sessions/auth survive restarts.
 ENV CLAUDE_CONFIG_DIR=/home/claude/.claude
@@ -53,7 +47,9 @@ RUN mkdir -p /home/claude/.claude /workspace \
 
 ENV NODE_ENV=production \
     NPM_CONFIG_UPDATE_NOTIFIER=false \
-    DISABLE_AUTOUPDATER=1
+    DISABLE_AUTOUPDATER=1 \
+    NODE_OPTIONS=--dns-result-order=ipv4first \
+    RES_OPTIONS=no-aaaa
 
 WORKDIR /workspace
 

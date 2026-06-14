@@ -1,16 +1,14 @@
 # syntax=docker/dockerfile:1
 #
-# Gateway / egress-firewall image.
+# Gateway / egress-NAT + port-forwarding container.
 #
-# Sits between the Claude container and the internet. It is attached to two
-# networks: claude-internal (no internet) and claude-external (internet), does
-# NAT + a default-deny egress firewall driven by an allowlist of domains, and
-# forwards a configurable set of ports in both directions.
+# Gives the Claude container unrestricted internet egress via NAT, forwards a
+# configurable set of ports in both directions, and restricts the container's
+# access to the docker host to an explicit set of ports.
 FROM debian:bookworm-slim
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         iptables \
-        ipset \
         dnsmasq \
         iproute2 \
         dnsutils \
@@ -19,8 +17,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         bash \
     && rm -rf /var/lib/apt/lists/*
 
-# ipset matches are far more reliable on the legacy iptables backend (this is
-# also what the Docker Desktop LinuxKit kernel plays best with).
+# Use the legacy iptables backend (most reliable inside the Docker Desktop
+# LinuxKit kernel).
 RUN update-alternatives --set iptables  /usr/sbin/iptables-legacy  && \
     update-alternatives --set ip6tables /usr/sbin/ip6tables-legacy
 

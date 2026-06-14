@@ -7,7 +7,6 @@ need docker
 
 log "Removing containers"
 docker rm -f "$CLAUDE_NAME" "$GATEWAY_NAME" >/dev/null 2>&1 || true
-rm -f "$STATE_FILE"
 
 if [[ "${1:-}" == "--purge" ]]; then
     warn "Purging networks and volumes (auth, sessions, and caches will be lost)"

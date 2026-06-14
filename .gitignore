@@ -1,6 +1,4 @@
 # ---- Claude sandbox local state ----
-.ssh/
-.claude-sandbox.state
 /workspace/*
 !/workspace/.gitkeep
 
