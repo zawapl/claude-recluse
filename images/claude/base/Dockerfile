@@ -5,8 +5,10 @@
 # Language-specific images (images/claude/java, .../python, ...) build FROM
 # this one, so everything common lives here:
 #   - Node.js + the Claude Code CLI
-#   - a non-root `claude` user with passwordless sudo (handy in a sandbox)
-#   - an entrypoint that routes all egress through the gateway container
+#   - a non-root `claude` user (no sudo: the agent runs cap-dropped with
+#     no-new-privileges, so there is nothing to escalate to)
+#   - an entrypoint that prepares login-shell env on the read-only rootfs;
+#     all networking is owned by the gateway it shares a netns with
 #
 # You attach to it interactively with `docker run -it` (see scripts/start.sh),
 # or open extra shells with `docker exec` (scripts/shell.sh).
@@ -21,23 +23,31 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
         git curl ca-certificates gnupg \
         openssh-client \
-        iproute2 iputils-ping dnsutils iptables socat \
-        less ripgrep jq gosu sudo bash build-essential \
+        iproute2 iputils-ping dnsutils \
+        less ripgrep jq bash build-essential \
     && rm -rf /var/lib/apt/lists/*
 
 # Claude Code CLI (npm delivery; Node 18+ required).
 RUN npm install -g @anthropic-ai/claude-code@latest && npm cache clean --force
 
 # Non-root user. The node base already occupies uid/gid 1000, so free it first.
+# No sudo: the agent runs with --cap-drop ALL + no-new-privileges, so there is
+# no privilege to escalate to anyway.
 RUN set -eux; \
     if getent passwd "${CLAUDE_UID}" >/dev/null; then \
         userdel -r "$(getent passwd ${CLAUDE_UID} | cut -d: -f1)" 2>/dev/null || true; fi; \
     if getent group "${CLAUDE_GID}" >/dev/null; then \
         groupdel "$(getent group ${CLAUDE_GID} | cut -d: -f1)" 2>/dev/null || true; fi; \
     groupadd --gid "${CLAUDE_GID}" claude; \
-    useradd --uid "${CLAUDE_UID}" --gid "${CLAUDE_GID}" --create-home --shell /bin/bash claude; \
-    echo 'claude ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/claude; \
-    chmod 0440 /etc/sudoers.d/claude
+    useradd --uid "${CLAUDE_UID}" --gid "${CLAUDE_GID}" --create-home --shell /bin/bash claude
+
+# Login shells run on a read-only rootfs, so the entrypoint writes the container
+# env snapshot to a tmpfs; this static loader sources it for every login shell.
+RUN printf '%s\n' \
+    '# Load the container env snapshot written by the entrypoint (tmpfs).' \
+    '[ -r /run/claude-sandbox/env.sh ] && . /run/claude-sandbox/env.sh' \
+    > /etc/profile.d/10-container-env.sh \
+    && chmod 0644 /etc/profile.d/10-container-env.sh
 
 # Persisted Claude Code state lives under CLAUDE_CONFIG_DIR (mounted as a
 # volume at runtime), so sessions/auth survive restarts.

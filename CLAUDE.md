@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this project is
 
-A Docker-based sandbox that runs Claude Code in an isolated container with controlled network access. The agent gets unrestricted internet egress (via NAT through a gateway container) but is firewalled off from the Docker host and LAN unless you explicitly forward ports.
+A Docker-based sandbox that runs Claude Code in an isolated container with controlled network access. The agent gets deny-by-default, TCP-only internet egress (any public host over TCP, plus DNS; non-TCP traffic dropped) but is firewalled off from the Docker host and LAN unless you explicitly forward ports.
 
 ## Building images
 
@@ -46,40 +46,40 @@ scripts/stop.sh               # stop when done
 
 ## Architecture
 
-### Two-container network model
+### Shared-namespace network model
 
 ```
-claude container (claude-internal network, no direct internet)
-    → default route via gateway IP (10.100.0.2)
-        → gateway container (on both networks)
-            → claude-external network → internet (unrestricted NAT)
-            → host ports (only those forwarded via --host-services)
+gateway container (owns the netns; unprivileged: non-root, cap-drop ALL, read-only)
+    ├─ firewall-init (one-shot: joins the netns with NET_ADMIN+NET_RAW, sets iptables, exits)
+    └─ claude agent (--network container:gateway; unprivileged, NO NET_ADMIN, read-only)
+           → public internet (TCP-only egress, via Docker's host-side NAT)
+           → host ports (only those forwarded via --host-services)
 ```
 
-The `claude-internal` network is a plain bridge with NAT disabled (`enable_ip_masquerade=false`), so the container has no internet path except through the gateway.
+All three roles run on ONE user-defined bridge (`claude-net`); the agent and `firewall-init` join the **gateway's network namespace** with `--network container:<gateway>`. There is no separate "internal" network and no in-container routing — every packet the agent sends originates in the gateway's netns and is filtered by the iptables rules installed there. A user-defined bridge (not the default one) is required so Docker's embedded DNS (`127.0.0.11`) is available.
 
-### Gateway container (`images/gateway/`)
+Privilege model: only the short-lived `firewall-init` ever holds `NET_ADMIN`, and it exits before the agent starts, so the firewall is immutable from inside the running sandbox. The gateway and agent both run non-root, `--cap-drop ALL`, `--security-opt no-new-privileges`, and `--read-only` root filesystems.
 
-`entrypoint.sh` configures iptables on startup:
-- **Egress**: MASQUERADE on the external interface — unrestricted internet for the agent
-- **Host access**: DNAT + FORWARD rules only for ports in `CLAUDE_TO_HOST_PORTS`; everything else toward host/LAN is DROPped
-- **Host → agent**: DNAT rules for ports in `HOST_TO_CLAUDE_PORTS`
-- **DNS**: dnsmasq plain forwarder bound to the internal interface
-- IPv6 is fully dropped
+### Gateway image (`images/gateway/`) — two roles, one image
+
+- `firewall-init.sh` (run once with `NET_ADMIN` + `NET_RAW`, both required by iptables, then exits): deny-by-default `INPUT`/`OUTPUT`/`FORWARD`; allow loopback, established, DNS to the embedded resolver, inbound on published agent ports (`HOST_TO_CLAUDE_PORTS`), and egress to the docker host only on `CLAUDE_TO_HOST_PORTS`; DROP the rest of host/LAN (RFC1918 + link-local + CGNAT + multicast/reserved); then **ACCEPT TCP egress only** to the public internet. Non-TCP egress (arbitrary UDP, ICMP) is dropped — HTTP/HTTPS/git all work (TCP); HTTP/3 (QUIC, UDP 443) is blocked but clients fall back to TCP. IPv6 fully dropped.
+- `entrypoint.sh` (long-running, unprivileged): starts a `socat` listener on `127.0.0.1:HOSTPORT` → `host.docker.internal:HOSTPORT` for each forwarded host service, then `sleep`s. Because the agent shares this netns, those listeners are reachable as `localhost:HOSTPORT` and show up in the agent's `ss -tlnp`. (`NET_BIND_SERVICE` is granted so socat can bind ports < 1024.)
+
+Egress NAT to the internet is **not** done by the gateway any more — Docker masquerades the user-defined bridge at the host.
 
 ### Claude container (`images/claude/base/`)
 
-`entrypoint.sh` runs as root briefly to:
-1. Point `/etc/resolv.conf` at the gateway and replace the default route
-2. Start a `socat` listener on `127.0.0.1:HOSTPORT` for each forwarded TCP host service (UDP keeps a loopback DNAT), so `localhost:HOSTPORT` works *and* shows up as a real listener in `ss`/`lsof`; write the list to `/etc/claude-sandbox/host-services` (+ `$CLAUDE_SANDBOX_HOST_SERVICES`, MOTD)
-3. Snapshot the container env into `/etc/profile.d/10-container-env.sh` so login shells and `docker exec` shells get the same environment
-4. Drop to the unprivileged `claude` user via `gosu`
+`entrypoint.sh` runs as the unprivileged `claude` user (the launcher passes `--user 1000:1000`; no `gosu`, no `sudo`) and only does filesystem work, since networking is owned by the gateway:
+1. Write the forwarded-host-service manifest to `/etc/claude-sandbox/host-services` (a tmpfs) and export `$CLAUDE_SANDBOX_HOST_SERVICES`
+2. Snapshot the container env into `/run/claude-sandbox/env.sh` (tmpfs), which the baked `/etc/profile.d/10-container-env.sh` loader sources so login shells and `docker exec` shells match
+
+The rootfs is read-only; `$HOME` is a writable tmpfs with named volumes layered on subpaths (`.claude`, `.m2`, `.npm`, `.cargo/registry`, …). IPv4-only resolution is enforced via `RES_OPTIONS=no-aaaa` / `NODE_OPTIONS=--dns-result-order=ipv4first` (no resolv.conf rewrite). The Rust image keeps its toolchain in `/usr/local` (not `$HOME`) so the tmpfs home doesn't shadow it.
 
 Language images (`images/claude/java|rust|node/`) are `FROM claude-sandbox:latest`, add their toolchain, and their `run.sh` attaches dedicated cache volumes (e.g. `claude-java-m2`, `claude-rust-cargo`).
 
 ### Shared library (`scripts/_lib.sh`)
 
-Sourced by all scripts. Defines image/container/network names (overridable via env), `build_*` functions, `ensure_image`, `ensure_networks`, and `read_list` (parses config files, stripping comments/blanks). Sets `MSYS_NO_PATHCONV=1` for Git Bash/Windows compatibility; `to_docker_path()` converts Unix paths to Windows form under MSYS.
+Sourced by all scripts. Defines image/container/network names (overridable via env), `build_*` functions, `ensure_image`, `ensure_network`, and `read_list` (parses config files, stripping comments/blanks). Sets `MSYS_NO_PATHCONV=1` for Git Bash/Windows compatibility; `to_docker_path()` converts Unix paths to Windows form under MSYS.
 
 ### Persistence (named volumes)
 

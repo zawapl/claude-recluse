@@ -6,11 +6,11 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_lib.sh"
 need docker
 
 log "Removing containers"
-docker rm -f "$CLAUDE_NAME" "$GATEWAY_NAME" >/dev/null 2>&1 || true
+docker rm -f "$CLAUDE_NAME" "$FWINIT_NAME" "$GATEWAY_NAME" >/dev/null 2>&1 || true
 
 if [[ "${1:-}" == "--purge" ]]; then
-    warn "Purging networks and volumes (auth, sessions, and caches will be lost)"
-    docker network rm "$NET_INTERNAL" "$NET_EXTERNAL" >/dev/null 2>&1 || true
+    warn "Purging network and volumes (auth, sessions, and caches will be lost)"
+    docker network rm "$NET_NAME" >/dev/null 2>&1 || true
     docker volume rm \
         claude-config \
         claude-java-m2 claude-java-gradle \

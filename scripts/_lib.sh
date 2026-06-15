@@ -20,14 +20,15 @@ RUST_IMAGE="${RUST_IMAGE:-claude-sandbox-rust:latest}"
 NODE_IMAGE="${NODE_IMAGE:-claude-sandbox-node:latest}"
 
 GATEWAY_NAME="${GATEWAY_NAME:-claude-gateway}"
+FWINIT_NAME="${FWINIT_NAME:-claude-firewall-init}"
 CLAUDE_NAME="${CLAUDE_NAME:-claude-agent}"
 
-NET_INTERNAL="${NET_INTERNAL:-claude-internal}"
-NET_EXTERNAL="${NET_EXTERNAL:-claude-external}"
-SUBNET="${SUBNET:-10.100.0.0/24}"
-GATEWAY_IP="${GATEWAY_IP:-10.100.0.2}"
-CLAUDE_IP="${CLAUDE_IP:-10.100.0.3}"
-UPSTREAM_DNS="${UPSTREAM_DNS:-1.1.1.1 8.8.8.8}"
+# Single user-defined bridge. The gateway owns the netns; the agent and the
+# one-shot firewall-init join it with `--network container:<gateway>`. A
+# user-defined (named) bridge - not the default one - is required for Docker's
+# embedded DNS (127.0.0.11), which the agent relies on for name resolution.
+NET_NAME="${NET_NAME:-claude-net}"
+HOST_ALIAS="${HOST_ALIAS:-host.docker.internal}"
 
 log()  { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m[warn]\033[0m %s\n' "$*" >&2; }
@@ -85,31 +86,11 @@ ensure_image() {
     esac
 }
 
-# --- Networks -----------------------------------------------------------------
-ensure_networks() {
-    docker network inspect "$NET_EXTERNAL" >/dev/null 2>&1 \
-        || { log "Creating network $NET_EXTERNAL"; docker network create "$NET_EXTERNAL" >/dev/null; }
-
-    # The internal network must NOT be a Docker `--internal` network: on Docker
-    # Desktop/WSL2 that drops gateway-routed (off-subnet) frames at the host
-    # bridge, so the container can't reach the internet through the gateway.
-    # Instead use a normal bridge with NAT disabled - the container still has no
-    # direct internet (no masquerade + its default route is the gateway), but
-    # forwarded frames actually reach the gateway. Auto-migrate an old one.
-    if docker network inspect "$NET_INTERNAL" >/dev/null 2>&1 \
-       && [[ "$(docker network inspect -f '{{.Internal}}' "$NET_INTERNAL" 2>/dev/null)" == "true" ]]; then
-        log "Migrating $NET_INTERNAL off --internal (Docker Desktop routing fix)"
-        docker rm -f "$GATEWAY_NAME" "$CLAUDE_NAME" >/dev/null 2>&1 || true
-        docker network rm "$NET_INTERNAL" >/dev/null 2>&1 || true
-        if docker network inspect "$NET_INTERNAL" >/dev/null 2>&1; then
-            die "Could not remove the old '--internal' network '$NET_INTERNAL' (something is still attached). Run:  docker rm -f \$(docker network inspect -f '{{range .Containers}}{{.Name}} {{end}}' $NET_INTERNAL) ; docker network rm $NET_INTERNAL  then retry."
-        fi
-    fi
-    docker network inspect "$NET_INTERNAL" >/dev/null 2>&1 || {
-        log "Creating network $NET_INTERNAL (no-NAT bridge)"
-        docker network create \
-            --opt com.docker.network.bridge.enable_ip_masquerade=false \
-            --subnet "$SUBNET" "$NET_INTERNAL" >/dev/null
+# --- Network ------------------------------------------------------------------
+ensure_network() {
+    docker network inspect "$NET_NAME" >/dev/null 2>&1 || {
+        log "Creating network $NET_NAME"
+        docker network create --driver bridge "$NET_NAME" >/dev/null
     }
 }
 

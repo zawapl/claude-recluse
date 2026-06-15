@@ -2,11 +2,19 @@
 #
 # Generic launcher for a Claude sandbox container.
 #
-# Starts the gateway firewall (background service), then runs the Claude
-# container INTERACTIVELY in the foreground with `docker run -it` and drops you
-# straight into a shell. Run `claude` there and authenticate the first time.
-# When you exit the shell the Claude container is removed and the gateway is
-# torn down; persisted volumes (auth, sessions, caches) survive.
+# Brings up three roles:
+#   1. gateway      - long-running, owns the shared network namespace. Runs
+#                     UNPRIVILEGED (non-root, --cap-drop ALL, read-only).
+#   2. firewall-init - short-lived; joins the gateway netns with NET_ADMIN +
+#                     NET_RAW (both needed by iptables), installs the firewall,
+#                     then exits. The only privileged step.
+#   3. claude agent - joins the gateway netns (--network container:gateway). Runs
+#                     UNPRIVILEGED (non-root, --cap-drop ALL, no NET_ADMIN,
+#                     no-new-privileges, read-only root fs). This is where you
+#                     work; run `claude` and authenticate the first time.
+#
+# Interactive mode attaches a shell in the agent; exiting it tears the gateway
+# down. Persisted volumes (auth, sessions, caches) survive.
 #
 # Usage:
 #   scripts/start.sh --image IMG [options]
@@ -23,7 +31,10 @@
 #   --env    FILE             App env file passed to the container (--env-file)
 #   --name NAME               Container name (default: claude-agent)
 #   --detach                  Run in the background instead of attaching; enter
-#                             later with scripts/shell.sh, stop with stop.sh
+#                             later with scripts/shell.sh, stop with stop.sh.
+#                             Note: detached containers do NOT auto-restart - the
+#                             firewall is installed once at launch, so after a
+#                             host/Docker restart you must re-run this launcher.
 #
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_lib.sh"
 need docker
@@ -46,7 +57,7 @@ while [[ $# -gt 0 ]]; do
         --env)           ENV_FILE="$2"; shift 2 ;;
         --name)          CLAUDE_NAME="$2"; shift 2 ;;
         --detach|-d)     DETACH=1; shift ;;
-        -h|--help)       sed -n '2,27p' "$0"; exit 0 ;;
+        -h|--help)       sed -n '2,36p' "$0"; exit 0 ;;
         *) die "Unknown option: $1" ;;
     esac
 done
@@ -57,21 +68,23 @@ done
 
 ensure_image "$GATEWAY_IMAGE"
 ensure_image "$IMAGE"
-ensure_networks
+ensure_network
 
-# --- Assemble docker arguments ------------------------------------------------
+# --- Assemble forwarding specs ------------------------------------------------
 declare -a PUBLISH=()        # -p flags on the gateway (host -> claude)
-h2c_join=""                  # HOST_TO_CLAUDE_PORTS env for the gateway
+h2c_join=""                  # HOST_TO_CLAUDE_PORTS (firewall: which inbound ports to allow)
 for spec in "${PORT_SPECS[@]}"; do
     proto="${spec##*/}"; [[ "$proto" == "$spec" ]] && proto="tcp"
     pair="${spec%/*}"; hp="${pair%%:*}"; cp="${pair##*:}"
-    PUBLISH+=(-p "${hp}:${hp}/${proto}")
+    # The agent listens on CLAUDEPORT inside the (shared) netns, so publish the
+    # host port straight to it - no DNAT hop is needed any more.
+    PUBLISH+=(-p "${hp}:${cp}/${proto}")
     h2c_join+="${hp}:${cp}/${proto},"
 done
 h2c_join="${h2c_join%,}"
 
-c2h_join=""                  # CLAUDE_TO_HOST_PORTS env for the gateway (clean)
-c2h_labels=""                # CLAUDE_TO_HOST_LABELS env (claude only): HOSTPORT=label
+c2h_join=""                  # CLAUDE_TO_HOST_PORTS (gateway socat + firewall egress allow)
+c2h_labels=""                # CLAUDE_TO_HOST_LABELS (agent manifest only): HOSTPORT=label
 for spec in "${HOSTSVC_SPECS[@]}"; do
     # Optional human label after a '|' (kept out of the gateway-facing string).
     # '#' can't be the separator: read_list strips it as a comment in files.
@@ -116,61 +129,83 @@ for spec in "${MOUNT_SPECS[@]}"; do
 done
 for spec in "${VOLUME_SPECS[@]}"; do MOUNTS+=(-v "$spec"); done
 
-declare -a CLAUDE_ARGS=(
-    --name "$CLAUDE_NAME"
-    --network "$NET_INTERNAL" --ip "$CLAUDE_IP"
-    --cap-add NET_ADMIN
-    --dns "$GATEWAY_IP"
-    --sysctl net.ipv6.conf.all.disable_ipv6=1
-    --sysctl net.ipv6.conf.default.disable_ipv6=1
-    --sysctl net.ipv4.conf.all.route_localnet=1
-    -e "GATEWAY_IP=$GATEWAY_IP"
-    -e "CLAUDE_IP=$CLAUDE_IP"
-    -e "CLAUDE_TO_HOST_PORTS=$c2h_join"
-    -e "CLAUDE_TO_HOST_LABELS=$c2h_labels"
-    ${ENV_FILE:+--env-file "$ENV_FILE"}
-    "${MOUNTS[@]}"
-    -v claude-config:/home/claude/.claude
-)
-
-# --- Start the gateway (background service) -----------------------------------
-# In detached mode the agent container gets --restart unless-stopped, so the
-# gateway needs it too; otherwise a host/Docker restart brings the agent back
-# with no working network. Interactive mode tears the gateway down on exit.
-GW_RESTART=(); [[ "$DETACH" -eq 1 ]] && GW_RESTART=(--restart unless-stopped)
+# --- Start the gateway: unprivileged owner of the shared network namespace ----
 log "Starting gateway"
 docker rm -f "$GATEWAY_NAME" >/dev/null 2>&1 || true
 docker run -d --name "$GATEWAY_NAME" \
-    "${GW_RESTART[@]}" \
-    --network "$NET_EXTERNAL" \
-    --cap-add NET_ADMIN --cap-add NET_RAW \
-    --sysctl net.ipv4.ip_forward=1 \
-    --add-host host.docker.internal:host-gateway \
+    --network "$NET_NAME" \
+    --user 65532:65532 \
+    --cap-drop ALL \
+    --cap-add NET_BIND_SERVICE \
+    --security-opt no-new-privileges:true \
+    --read-only \
+    --tmpfs /tmp:rw,nosuid,nodev,size=16m \
+    --tmpfs /run:rw,nosuid,nodev,size=8m \
+    --sysctl net.ipv6.conf.all.disable_ipv6=1 \
+    --sysctl net.ipv6.conf.default.disable_ipv6=1 \
     "${PUBLISH[@]}" \
-    -e "GATEWAY_INTERNAL_IP=$GATEWAY_IP" \
-    -e "CLAUDE_IP=$CLAUDE_IP" \
-    -e "UPSTREAM_DNS=$UPSTREAM_DNS" \
-    -e "HOST_TO_CLAUDE_PORTS=$h2c_join" \
     -e "CLAUDE_TO_HOST_PORTS=$c2h_join" \
+    -e "HOST_ALIAS=$HOST_ALIAS" \
     "$GATEWAY_IMAGE" >/dev/null
-docker network connect --ip "$GATEWAY_IP" "$NET_INTERNAL" "$GATEWAY_NAME"
+
+# host.docker.internal is resolved via Docker's embedded DNS (Docker Desktop
+# provides it on user-defined networks), so we don't need --add-host or to copy
+# the gateway's /etc/hosts into the netns-sharing containers - bind-mounting that
+# file fails on Docker Desktop/WSL2 anyway (the HostsPath lives in the VM).
+
+# --- Install the firewall in the gateway netns; this container then exits ------
+log "Installing firewall"
+docker rm -f "$FWINIT_NAME" >/dev/null 2>&1 || true
+if ! docker run --rm --name "$FWINIT_NAME" \
+        --network "container:${GATEWAY_NAME}" \
+        --cap-drop ALL --cap-add NET_ADMIN --cap-add NET_RAW \
+        --security-opt no-new-privileges:true \
+        -e "CLAUDE_TO_HOST_PORTS=$c2h_join" \
+        -e "HOST_TO_CLAUDE_PORTS=$h2c_join" \
+        -e "HOST_ALIAS=$HOST_ALIAS" \
+        "$GATEWAY_IMAGE" /usr/local/bin/firewall-init.sh; then
+    docker rm -f "$GATEWAY_NAME" >/dev/null 2>&1 || true
+    die "firewall-init failed; aborting"
+fi
+
+# --- Agent container arguments (unprivileged, hardened, read-only) ------------
+declare -a CLAUDE_ARGS=(
+    --name "$CLAUDE_NAME"
+    --network "container:${GATEWAY_NAME}"
+    --user 1000:1000
+    --cap-drop ALL
+    --security-opt no-new-privileges:true
+    --read-only
+    --tmpfs /tmp:rw,nosuid,size=512m,mode=1777
+    --tmpfs /run:rw,nosuid,size=64m,mode=1777
+    --tmpfs /etc/claude-sandbox:rw,nosuid,size=1m,mode=1777
+    # Writable $HOME on the read-only rootfs. Persistent state and caches are
+    # layered on top as named volumes (.claude, .m2, .npm, .cargo/registry, ...);
+    # everything else in HOME is scratch and was already ephemeral (--rm).
+    --tmpfs /home/claude:rw,nosuid,size=512m,mode=1777
+    ${ENV_FILE:+--env-file "$ENV_FILE"}
+    "${MOUNTS[@]}"
+    -v claude-config:/home/claude/.claude
+    -e "CLAUDE_TO_HOST_PORTS=$c2h_join"
+    -e "CLAUDE_TO_HOST_LABELS=$c2h_labels"
+)
 
 docker rm -f "$CLAUDE_NAME" >/dev/null 2>&1 || true
 
 if [[ "$DETACH" -eq 1 ]]; then
     # Background: container runs its default CMD (sleep infinity).
     log "Starting claude container detached ($IMAGE)"
-    docker run -d --restart unless-stopped "${CLAUDE_ARGS[@]}" "$IMAGE" >/dev/null
+    docker run -d "${CLAUDE_ARGS[@]}" "$IMAGE" >/dev/null
     log "Detached. Enter a shell with:  scripts/shell.sh"
     log "Stop it with:                  scripts/stop.sh"
     exit 0
 fi
 
-# Interactive: attach to a login shell. Exiting it ends the session, and the
-# gateway is torn down afterwards (volumes are kept).
+# Interactive: attach to the agent. Exiting ends the session and the whole
+# sandbox is torn down afterwards (volumes are kept).
 teardown() {
-    log "Stopping gateway (volumes are kept)"
-    docker rm -f "$GATEWAY_NAME" >/dev/null 2>&1 || true
+    log "Stopping sandbox (volumes are kept)"
+    docker rm -f "$CLAUDE_NAME" "$GATEWAY_NAME" >/dev/null 2>&1 || true
 }
 trap teardown EXIT INT TERM
 

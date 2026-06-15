@@ -7,27 +7,29 @@
 #
 # The cargo registry cache (/home/claude/.cargo/registry) is backed by its own
 # named volume at runtime, separate from the Claude session/auth volume. The
-# cargo binary and rustup toolchains stay in the image (not shadowed by the
-# volume, so toolchain upgrades take effect on rebuild).
+# rustup toolchains and cargo shims live in /usr/local (read-only at runtime),
+# kept OUT of /home/claude so the agent's writable tmpfs $HOME does not shadow
+# them (the agent runs on a read-only root filesystem).
 ARG BASE_IMAGE=claude-sandbox:latest
 FROM ${BASE_IMAGE}
 
 ARG RUST_VERSION=stable
 
+# Install rustup + toolchain into /usr/local (needs root; left root-owned and
+# only read at runtime).
 USER root
-ENV RUSTUP_HOME=/home/claude/.rustup \
-    CARGO_HOME=/home/claude/.cargo \
-    PATH=/home/claude/.cargo/bin:${PATH}
-
-# Install rustup + toolchain as the unprivileged user, into its home.
-USER claude
+ENV RUSTUP_HOME=/usr/local/rustup \
+    CARGO_HOME=/usr/local/cargo \
+    PATH=/usr/local/cargo/bin:${PATH}
 RUN curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs \
         | sh -s -- -y --no-modify-path --profile minimal --default-toolchain "${RUST_VERSION}" \
     && rustup component add clippy rustfmt
 
-USER root
+# At runtime, cargo writes its caches under a writable $HOME; the registry cache
+# there is backed by a named volume. The toolchain/shims stay in /usr/local.
+ENV CARGO_HOME=/home/claude/.cargo
 RUN mkdir -p /home/claude/.cargo/registry \
-    && chown -R claude:claude /home/claude/.cargo /home/claude/.rustup
+    && chown -R claude:claude /home/claude/.cargo
 
 WORKDIR /workspace
 # ENTRYPOINT / CMD inherited from the base image.

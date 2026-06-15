@@ -1,35 +1,40 @@
 # Claude Sandbox
 
 Run the Claude Code agent in an isolated Docker container that reaches the
-internet through a separate **gateway** container. The container gets normal,
-unrestricted internet egress (via NAT), but it is firewalled off from your
-machine: it can reach the **Docker host** only on the host ports you explicitly
-forward. You attach interactively with `docker run -it`, pick exactly which
-host directories and ports it gets, and its login/session state survives
-restarts.
+internet through a separate **gateway** container. The container gets normal
+internet access for the web (TCP egress to any public host, plus DNS), but it is
+firewalled off from your machine: it can reach the **Docker host** only on the
+host ports you explicitly forward. You attach interactively with `docker run
+-it`, pick exactly which host directories and ports it gets, and its
+login/session state survives restarts.
 
 Built for **Docker Desktop** (macOS / Windows / Linux).
 
 ```
-            +---------------- Docker Desktop -----------------+
- your   --- |  docker run -it  -->  claude (interactive)      |
- terminal   |                         |                       |
-            |   claude-internal <-----+                       |
-            |   (no direct route +----------+                 |
-            |    to host/LAN)    | gateway  |  claude-external|
-            |   +-----------+    |   NAT +  |--> internet     |
-            |   |  claude   |--->| port fwd |  (unrestricted) |
-            |   | container |    +----------+                 |
-            |   +-----------+      host ports: only forwarded |
-            |   mounts: your dirs   volumes: ~/.claude, caches|
-            +-------------------------------------------------+
+            +------------------- Docker Desktop ------------------+
+ your   --- |  docker run -it  -->  claude agent (interactive)    |
+ terminal   |                          |  (shares the gateway's   |
+            |                          |   network namespace)     |
+            |   +--------------------- | ----------------------+  |
+            |   |  gateway netns       v        firewall-init  |  |
+            |   |  +-----------+   +----------+  (one-shot,     |  |
+            |   |  |  claude   |-->| iptables |   NET_ADMIN,    |--+--> internet
+            |   |  |  agent    |   |  filter  |   then exits)   |  |  (TCP, any host)
+            |   |  +-----------+   +----------+                 |  |
+            |   +-----------------------------------------------+  |
+            |      host ports: only those forwarded               |
+            |      mounts: your dirs   volumes: ~/.claude, caches  |
+            +-----------------------------------------------------+
 ```
 
-The Claude container sits on a plain bridge network with NAT disabled and its
-default route pointed at the gateway, so it has no route out of its own. The
-gateway is the only container on both that network and an external one, so it
-NATs the container to the internet and decides what the container may reach on
-your host.
+The agent joins the **gateway container's network namespace**, so every packet
+it sends is filtered by iptables rules installed in that namespace. Those rules
+are installed by a short-lived `firewall-init` container (the only thing that
+ever holds `NET_ADMIN`), which exits before the agent starts. The agent itself
+runs unprivileged with no `NET_ADMIN`, so it cannot change the firewall. Egress
+is deny-by-default: **TCP to any public host** (plus DNS) is allowed, other
+protocols are dropped, and reaching your host is allowed only on the ports you
+forward.
 
 ## Requirements
 
@@ -136,18 +141,21 @@ container and available in the shell. Don't put `ANTHROPIC_API_KEY` there.
 
 ## How isolation works
 
-1. `claude-internal` is a plain bridge with IP masquerade disabled, and the
-   container's default route is replaced with the gateway, so Docker gives the
-   container no route to the internet (or your host) of its own. (It is
-   deliberately *not* a Docker `--internal` network: on Docker Desktop/WSL2 that
-   drops gateway-routed frames at the host bridge, breaking egress.)
-2. Its only next hop is the gateway, which **NATs it to the public internet with
-   no host/domain filtering** - so Claude Code, git, npm, cargo, etc. all reach
-   the internet normally.
-3. The gateway's firewall role is narrow and host-focused: the container may
-   reach the **Docker host and private LAN ranges only on the ports you forward**
-   with `--host-services`. Everything else toward the host/LAN is dropped, and
-   IPv6 is dropped entirely. DNS is resolved by a plain forwarder on the gateway.
+1. The agent shares the **gateway's network namespace** (`--network
+   container:gateway`), so it has no network stack of its own to reconfigure and
+   holds no `NET_ADMIN`. A one-shot `firewall-init` container installs the
+   iptables policy in that namespace (with `NET_ADMIN`) and then exits, so the
+   rules can't be changed from inside the running sandbox.
+2. Egress is **deny-by-default, TCP-only**: any **TCP** connection to any public
+   host is allowed (plus DNS), so Claude Code, git, npm, cargo, etc. all reach
+   the internet normally. We don't filter *which* hosts it reaches. Non-TCP
+   egress (arbitrary UDP, ICMP/ping) is dropped; HTTP/3 (QUIC over UDP 443) is
+   blocked but clients transparently fall back to TCP.
+3. The firewall's role is also host-focused: the agent may reach the **Docker
+   host and private LAN ranges only on the ports you forward** with
+   `--host-services`. Everything else toward the host/LAN (and CGNAT/multicast/
+   reserved ranges) is dropped, and IPv6 is dropped entirely. DNS is resolved by
+   Docker's embedded resolver.
 
 So the agent has a working internet connection, but it can't poke at services on
 your machine (databases, dev servers, SSH, etc.) unless you explicitly allow
@@ -173,13 +181,14 @@ All forwarding goes through the gateway.
   `--host-services` with `5432:5432|postgres` lets the agent use your host's
   Postgres and nothing else.
 
-  Inside the sandbox each service is reachable as `localhost:HOSTPORT`. For TCP
-  this is a **real listener** on `127.0.0.1` (a `socat` proxy to the gateway), so
-  it shows up in `ss -tlnp` / `lsof -i` and the port is obviously in use rather
-  than silently NAT'd. The full list - with the labels above - is written to
+  Inside the sandbox each service is reachable as `localhost:HOSTPORT`. This is a
+  **real listener** on `127.0.0.1` - a `socat` proxy running in the gateway
+  (which shares the agent's network namespace) that forwards to the host. It
+  shows up in `ss -tlnp` / `lsof -i`, so the port is obviously in use rather than
+  silently NAT'd. The full list - with the labels above - is written to
   `/etc/claude-sandbox/host-services` (also pointed to by
-  `$CLAUDE_SANDBOX_HOST_SERVICES`) and noted in the shell MOTD, so an agent finds
-  it whether it probes sockets or reads context.
+  `$CLAUDE_SANDBOX_HOST_SERVICES`), so an agent finds it whether it probes
+  sockets or reads context.
 
 ## Persistence - volumes, not bind mounts
 
@@ -199,7 +208,7 @@ manages their ownership cleanly, they're portable, and they keep managed agent
 state separate from *your* code (which you bind-mount and want on the host).
 
 `scripts/stop.sh` keeps all volumes. `scripts/stop.sh --purge` removes the
-networks and every sandbox volume (you'll log in again afterwards).
+network and every sandbox volume (you'll log in again afterwards).
 
 ## Why scripts + `docker run` (not Compose)
 
@@ -210,14 +219,21 @@ regenerating on every run to do the same.
 
 ## Security notes & limitations
 
-- The container has **unrestricted internet egress** - this setup does not
-  filter which external hosts the agent reaches. Its job is to keep the agent
-  off your machine: the Docker host and private LAN are reachable only on the
-  ports you forward with `--host-services`, and IPv6 is dropped.
-- The Claude container holds `NET_ADMIN` only so its entrypoint can set the
-  default route; the agent process runs unprivileged and the internal network
-  has no path off-box except through the gateway. The gateway needs
-  `NET_ADMIN`/`NET_RAW` for iptables/NAT.
+- Egress is **deny-by-default, TCP-only**: the agent can open a TCP connection to
+  any public host (and resolve DNS), but this setup does not filter *which*
+  external hosts it reaches. Non-TCP egress (arbitrary UDP, ICMP/ping) is
+  dropped; HTTP/3/QUIC falls back to TCP. The Docker host and private LAN (and
+  CGNAT/multicast/reserved ranges) are reachable only on the ports you forward
+  with `--host-services`, and IPv6 is dropped.
+- The agent container holds **no capabilities** (`--cap-drop ALL`), runs as a
+  non-root user with `--security-opt no-new-privileges` on a `--read-only` root
+  filesystem, and has **no `NET_ADMIN`** - so it cannot touch the firewall. The
+  only `NET_ADMIN` holder is the short-lived `firewall-init` container, which
+  exits before the agent starts. The long-running gateway also runs non-root and
+  cap-dropped (only `NET_BIND_SERVICE`, for its socat host-service listeners).
+- Because the firewall is installed once at launch, **detached containers do not
+  auto-restart**: after a host or Docker restart, re-run the launcher so the
+  firewall is reapplied.
 - Bind-mounted directories are fully readable/writable by the agent unless you
   add `:ro`. Mount only what the task needs.
 
@@ -225,7 +241,7 @@ regenerating on every run to do the same.
 
 ```
 .
-|-- scripts/                 # shared engine (drives gateway + claude together)
+|-- scripts/                 # shared engine (drives gateway + firewall + agent)
 |   |-- _lib.sh              # config & helpers
 |   |-- build.sh             # build images
 |   |-- start.sh             # generic launcher (docker run -it)
@@ -235,9 +251,10 @@ regenerating on every run to do the same.
 |   `-- examples/            # sample mounts / ports / host-services / app.env
 |-- examples/                # ready-to-run launch examples (e.g. claude-here.sh)
 `-- images/                  # each folder = a self-contained image + its scripts
-    |-- gateway/             # NAT + port-forwarding firewall image
+    |-- gateway/             # netns owner + firewall image
     |   |-- Dockerfile
-    |   `-- entrypoint.sh
+    |   |-- entrypoint.sh     # unprivileged: socat host-service listeners
+    |   `-- firewall-init.sh  # one-shot: installs iptables, then exits
     `-- claude/
         |-- base/            # generic base (Node + Claude Code)
         |   |-- Dockerfile
