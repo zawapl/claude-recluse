@@ -25,10 +25,11 @@ Built for **Docker Desktop** (macOS / Windows / Linux).
             +-------------------------------------------------+
 ```
 
-The Claude container sits on a Docker `internal` network with no route out of
-its own. The gateway is the only container on both that network and an external
-one, so it NATs the container to the internet and decides what the container
-may reach on your host.
+The Claude container sits on a plain bridge network with NAT disabled and its
+default route pointed at the gateway, so it has no route out of its own. The
+gateway is the only container on both that network and an external one, so it
+NATs the container to the internet and decides what the container may reach on
+your host.
 
 ## Requirements
 
@@ -135,8 +136,11 @@ container and available in the shell. Don't put `ANTHROPIC_API_KEY` there.
 
 ## How isolation works
 
-1. `claude-internal` is created with `--internal`, so Docker gives the container
-   no route to the internet (or your host) of its own.
+1. `claude-internal` is a plain bridge with IP masquerade disabled, and the
+   container's default route is replaced with the gateway, so Docker gives the
+   container no route to the internet (or your host) of its own. (It is
+   deliberately *not* a Docker `--internal` network: on Docker Desktop/WSL2 that
+   drops gateway-routed frames at the host bridge, breaking egress.)
 2. Its only next hop is the gateway, which **NATs it to the public internet with
    no host/domain filtering** - so Claude Code, git, npm, cargo, etc. all reach
    the internet normally.

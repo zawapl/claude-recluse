@@ -15,7 +15,6 @@
 set -euo pipefail
 log() { printf '[gateway] %s\n' "$*" >&2; }
 
-INTERNAL_SUBNET="${INTERNAL_SUBNET:-10.100.0.0/24}"
 GATEWAY_INTERNAL_IP="${GATEWAY_INTERNAL_IP:-10.100.0.2}"
 CLAUDE_IP="${CLAUDE_IP:-10.100.0.3}"
 UPSTREAM_DNS="${UPSTREAM_DNS:-1.1.1.1 8.8.8.8}"

@@ -149,7 +149,6 @@ docker run -d --name "$GATEWAY_NAME" \
     "${PUBLISH[@]}" \
     -e "GATEWAY_INTERNAL_IP=$GATEWAY_IP" \
     -e "CLAUDE_IP=$CLAUDE_IP" \
-    -e "INTERNAL_SUBNET=$SUBNET" \
     -e "UPSTREAM_DNS=$UPSTREAM_DNS" \
     -e "HOST_TO_CLAUDE_PORTS=$h2c_join" \
     -e "CLAUDE_TO_HOST_PORTS=$c2h_join" \
