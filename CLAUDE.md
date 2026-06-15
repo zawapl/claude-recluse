@@ -71,8 +71,9 @@ The `claude-internal` network is a plain bridge with NAT disabled (`enable_ip_ma
 
 `entrypoint.sh` runs as root briefly to:
 1. Point `/etc/resolv.conf` at the gateway and replace the default route
-2. Snapshot the container env into `/etc/profile.d/10-container-env.sh` so login shells and `docker exec` shells get the same environment
-3. Drop to the unprivileged `claude` user via `gosu`
+2. Start a `socat` listener on `127.0.0.1:HOSTPORT` for each forwarded TCP host service (UDP keeps a loopback DNAT), so `localhost:HOSTPORT` works *and* shows up as a real listener in `ss`/`lsof`; write the list to `/etc/claude-sandbox/host-services` (+ `$CLAUDE_SANDBOX_HOST_SERVICES`, MOTD)
+3. Snapshot the container env into `/etc/profile.d/10-container-env.sh` so login shells and `docker exec` shells get the same environment
+4. Drop to the unprivileged `claude` user via `gosu`
 
 Language images (`images/claude/java|rust|node/`) are `FROM claude-sandbox:latest`, add their toolchain, and their `run.sh` attaches dedicated cache volumes (e.g. `claude-java-m2`, `claude-rust-cargo`).
 
@@ -87,14 +88,14 @@ Sourced by all scripts. Defines image/container/network names (overridable via e
 
 ### Config file formats (`config/examples/`)
 
-| File | Format | Flag |
-|---|---|---|
-| `mounts.txt` | `HOST:CONTAINER[:ro]` | `--mounts` |
-| `ports.txt` | `HOSTPORT:CLAUDEPORT[/proto]` | `--ports` |
-| `host-services.txt` | `GWPORT:HOSTPORT[/proto]` | `--host-services` |
-| `app.env` | `KEY=VALUE` (standard env file) | `--env` |
+| File | Format | File flag | Inline flag |
+|---|---|---|---|
+| `mounts.txt` | `HOST:CONTAINER[:ro]` | `--mounts` | `--mount` |
+| `ports.txt` | `HOSTPORT:CLAUDEPORT[/proto]` | `--ports` | `--port` |
+| `host-services.txt` | `GWPORT:HOSTPORT[/proto][\|label]` | `--host-services` | `--host-service` |
+| `app.env` | `KEY=VALUE` (standard env file) | `--env` | — |
 
-Lines starting with `#` and blank lines are ignored. `~` expands; relative paths resolve against CWD.
+Lines starting with `#` and blank lines are ignored. `~` expands; relative paths resolve against CWD. The inline flags are repeatable and can be combined with their file counterparts.
 
 ## Adding a new language image
 

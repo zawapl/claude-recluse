@@ -102,7 +102,7 @@ dedicated cache volume(s). Options accepted by all of them:
 | `--mount H:C[:ro]` | A single bind mount (repeatable) |
 | `--ports FILE` | File of `HOSTPORT:CLAUDEPORT[/proto]` to expose (host->agent) |
 | `--port H:C[/proto]` | A single exposed port (repeatable) |
-| `--host-services FILE` | File of `GWPORT:HOSTPORT[/proto]` (agent->host services) |
+| `--host-services FILE` | File of `GWPORT:HOSTPORT[/proto][\|label]` (agent->host services) |
 | `--env FILE` | App env file (`--env-file`) for the agent's tasks |
 | `--name NAME` | Agent container name (default: `claude-agent`) |
 | `--detach` | Run in the background instead of attaching interactively |
@@ -164,11 +164,18 @@ All forwarding goes through the gateway.
   `HOSTPORT:CLAUDEPORT[/proto]`. Reach a dev server the agent runs at
   `localhost:HOSTPORT`.
 - **Allow specific host services (claude->host)** - `--host-services`, format
-  `GWPORT:HOSTPORT[/proto]`. This is the **only** way the container can reach
-  your machine: it connects to `10.100.0.2:GWPORT` (the gateway) and the gateway
-  forwards it to `host:HOSTPORT`. Anything you don't list here is blocked, so
-  e.g. `--host-services` with `5432:5432` lets the agent use your host's Postgres
-  and nothing else.
+  `GWPORT:HOSTPORT[/proto][|label]`. This is the **only** way the container can
+  reach your machine. Anything you don't list here is blocked, so e.g.
+  `--host-services` with `5432:5432|postgres` lets the agent use your host's
+  Postgres and nothing else.
+
+  Inside the sandbox each service is reachable as `localhost:HOSTPORT`. For TCP
+  this is a **real listener** on `127.0.0.1` (a `socat` proxy to the gateway), so
+  it shows up in `ss -tlnp` / `lsof -i` and the port is obviously in use rather
+  than silently NAT'd. The full list - with the labels above - is written to
+  `/etc/claude-sandbox/host-services` (also pointed to by
+  `$CLAUDE_SANDBOX_HOST_SERVICES`) and noted in the shell MOTD, so an agent finds
+  it whether it probes sockets or reads context.
 
 ## Persistence - volumes, not bind mounts
 

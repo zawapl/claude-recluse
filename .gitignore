@@ -1,6 +1,5 @@
-# ---- Claude sandbox local state ----
-/workspace/*
-!/workspace/.gitkeep
+# ---- Claude local state ----
+.claude/
 
 # ---- Env / secrets ----
 .env

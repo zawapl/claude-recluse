@@ -21,7 +21,7 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
         git curl ca-certificates gnupg \
         openssh-client \
-        iproute2 iputils-ping dnsutils \
+        iproute2 iputils-ping dnsutils iptables socat \
         less ripgrep jq gosu sudo bash build-essential \
     && rm -rf /var/lib/apt/lists/*
 

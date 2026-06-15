@@ -17,7 +17,8 @@
 #   --mount  HOST:CONTAINER[:ro]   Single bind mount (inline)
 #   --ports  FILE             File of "HOSTPORT:CLAUDEPORT[/proto]" (expose agent ports)
 #   --port   HOSTPORT:CLAUDEPORT[/proto]   Single exposed port (inline)
-#   --host-services FILE      File of "GWPORT:HOSTPORT[/proto]" (agent -> host services)
+#   --host-services FILE      File of "GWPORT:HOSTPORT[/proto][|label]" (agent -> host services)
+#   --host-service GWPORT:HOSTPORT[/proto][|label]   Single host service (inline)
 #   --volume NAME:PATH        Named volume to mount (e.g. caches). Repeatable.
 #   --env    FILE             App env file passed to the container (--env-file)
 #   --name NAME               Container name (default: claude-agent)
@@ -40,11 +41,12 @@ while [[ $# -gt 0 ]]; do
         --ports)         while IFS= read -r l; do PORT_SPECS+=("$l"); done < <(read_list "$2"); shift 2 ;;
         --port)          PORT_SPECS+=("$2"); shift 2 ;;
         --host-services) while IFS= read -r l; do HOSTSVC_SPECS+=("$l"); done < <(read_list "$2"); shift 2 ;;
+        --host-service)  HOSTSVC_SPECS+=("$2"); shift 2 ;;
         --volume)        VOLUME_SPECS+=("$2"); shift 2 ;;
         --env)           ENV_FILE="$2"; shift 2 ;;
         --name)          CLAUDE_NAME="$2"; shift 2 ;;
         --detach|-d)     DETACH=1; shift ;;
-        -h|--help)       sed -n '2,26p' "$0"; exit 0 ;;
+        -h|--help)       sed -n '2,27p' "$0"; exit 0 ;;
         *) die "Unknown option: $1" ;;
     esac
 done
@@ -68,13 +70,22 @@ for spec in "${PORT_SPECS[@]}"; do
 done
 h2c_join="${h2c_join%,}"
 
-c2h_join=""                  # CLAUDE_TO_HOST_PORTS env for the gateway
+c2h_join=""                  # CLAUDE_TO_HOST_PORTS env for the gateway (clean)
+c2h_labels=""                # CLAUDE_TO_HOST_LABELS env (claude only): HOSTPORT=label
 for spec in "${HOSTSVC_SPECS[@]}"; do
+    # Optional human label after a '|' (kept out of the gateway-facing string).
+    # '#' can't be the separator: read_list strips it as a comment in files.
+    label=""
+    [[ "$spec" == *"|"* ]] && { label="${spec##*|}"; spec="${spec%%|*}"; }
+    spec="$(echo "$spec" | xargs)"; label="$(echo "$label" | xargs)"
+    [[ -z "$spec" ]] && continue
     proto="${spec##*/}"; [[ "$proto" == "$spec" ]] && proto="tcp"
     pair="${spec%/*}"; gw="${pair%%:*}"; hp="${pair##*:}"
     c2h_join+="${gw}:${hp}/${proto},"
+    [[ -n "$label" ]] && c2h_labels+="${hp}=${label},"
 done
 c2h_join="${c2h_join%,}"
+c2h_labels="${c2h_labels%,}"
 
 declare -a MOUNTS=()         # -v flags on the claude container
 for spec in "${MOUNT_SPECS[@]}"; do
@@ -112,7 +123,11 @@ declare -a CLAUDE_ARGS=(
     --dns "$GATEWAY_IP"
     --sysctl net.ipv6.conf.all.disable_ipv6=1
     --sysctl net.ipv6.conf.default.disable_ipv6=1
+    --sysctl net.ipv4.conf.all.route_localnet=1
     -e "GATEWAY_IP=$GATEWAY_IP"
+    -e "CLAUDE_IP=$CLAUDE_IP"
+    -e "CLAUDE_TO_HOST_PORTS=$c2h_join"
+    -e "CLAUDE_TO_HOST_LABELS=$c2h_labels"
     ${ENV_FILE:+--env-file "$ENV_FILE"}
     "${MOUNTS[@]}"
     -v claude-config:/home/claude/.claude
