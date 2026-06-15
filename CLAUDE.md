@@ -31,17 +31,19 @@ Inside the container shell, run `claude` to authenticate (once; persists on a vo
 Useful operational commands:
 
 ```bash
-scripts/shell.sh              # open extra shell into the running container
-scripts/stop.sh               # remove containers, keep volumes
-scripts/stop.sh --purge       # also remove networks and all sandbox volumes
+scripts/shell.sh [<instance-id>]   # open extra shell into a running instance
+scripts/stop.sh  [<instance-id>]   # remove that instance's containers + bridge
 ```
 
-To run detached instead of interactive:
+`shell.sh`/`stop.sh` take a single positional instance id; with no argument they
+target the sole running instance (and list the ids if several are running).
+Named volumes are always kept; to reset auth/caches, `docker volume rm` them
+manually once stopped. To run detached instead of interactive:
 
 ```bash
-images/claude/node/run.sh --detach
-scripts/shell.sh              # attach later
-scripts/stop.sh               # stop when done
+images/claude/node/run.sh --detach   # prints "==> Instance: <id>"
+scripts/shell.sh <id>                # attach later
+scripts/stop.sh  <id>                # stop when done
 ```
 
 ## Architecture
@@ -56,7 +58,11 @@ gateway container (owns the netns; unprivileged: non-root, cap-drop ALL, read-on
            → host ports (only those forwarded via --host-services)
 ```
 
-All three roles run on ONE user-defined bridge (`claude-net`); the agent and `firewall-init` join the **gateway's network namespace** with `--network container:<gateway>`. There is no separate "internal" network and no in-container routing — every packet the agent sends originates in the gateway's netns and is filtered by the iptables rules installed there. A user-defined bridge (not the default one) is required so Docker's embedded DNS (`127.0.0.11`) is available.
+All three roles of one instance run on a single user-defined bridge; the agent and `firewall-init` join the **gateway's network namespace** with `--network container:<gateway>`. There is no separate "internal" network and no in-container routing — every packet the agent sends originates in the gateway's netns and is filtered by the iptables rules installed there. A user-defined bridge (not the default one) is required so Docker's embedded DNS (`127.0.0.11`) is available.
+
+### Parallel instances
+
+Multiple sandboxes can run at once. Each launch is an **instance** identified by a short id that `start.sh` auto-allocates (`gen_instance_id`) and prints at startup — there is no flag to set it. The gateway, firewall-init, agent and bridge are all named `*-<id>` (`claude-gateway-<id>`, `claude-agent-<id>`, `claude-net-<id>`, …) and the containers + network carry Docker labels (`claude.sandbox.instance=<id>`, `claude.sandbox.role=gateway|firewall-init|agent`). Each instance gets its **own bridge**, so instances are isolated at L2 as well as by their separate netns/iptables. The only thing shared across instances is the set of named volumes (auth/sessions in `claude-config`, per-language caches) — so concurrent agents see the same auth and caches. Host port publications (`--port`) still clash if two instances pick the same host port; that's the one collision the user must avoid. `stop.sh`/`shell.sh` take a single positional instance id; they discover running instances via the labels (`running_instances` in `_lib.sh`) and default to the sole running one, requiring the id only when several are running.
 
 Privilege model: only the short-lived `firewall-init` ever holds `NET_ADMIN`, and it exits before the agent starts, so the firewall is immutable from inside the running sandbox. The gateway and agent both run non-root, `--cap-drop ALL`, `--security-opt no-new-privileges`, and `--read-only` root filesystems.
 
@@ -79,7 +85,7 @@ Language images (`images/claude/java|rust|node/`) are `FROM claude-sandbox:lates
 
 ### Shared library (`scripts/_lib.sh`)
 
-Sourced by all scripts. Defines image/container/network names (overridable via env), `build_*` functions, `ensure_image`, `ensure_network`, and `read_list` (parses config files, stripping comments/blanks). Sets `MSYS_NO_PATHCONV=1` for Git Bash/Windows compatibility; `to_docker_path()` converts Unix paths to Windows form under MSYS.
+Sourced by all scripts. Defines image names and per-instance name *prefixes* (overridable via env), the instance helpers (`gen_instance_id`, `instance_names`, `running_instances`, `resolve_instance`), `build_*` functions, `ensure_image`, `ensure_network`, and `read_list` (parses config files, stripping comments/blanks). `instance_names <id>` derives the `GATEWAY_NAME`/`FWINIT_NAME`/`CLAUDE_NAME`/`NET_NAME` globals from an id; `resolve_instance` is how `stop.sh`/`shell.sh` pick a target. Sets `MSYS_NO_PATHCONV=1` for Git Bash/Windows compatibility; `to_docker_path()` converts Unix paths to Windows form under MSYS.
 
 ### Persistence (named volumes)
 

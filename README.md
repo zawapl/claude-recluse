@@ -89,6 +89,26 @@ scripts/shell.sh                       # open a shell whenever you want
 scripts/stop.sh                        # stop when done
 ```
 
+### Running several at once
+
+Each launch is an independent **instance** with its own gateway, agent and
+bridge network, so you can run as many in parallel as you like — the only thing
+to keep clear of is reusing the same published host port (`--port`). Every
+launch auto-allocates an instance id and prints it at startup; that id is how
+you target the instance afterwards:
+
+```bash
+images/claude/node/run.sh --port 3000:3000 --detach   # ==> Instance: 1a2b3c4d
+images/claude/rust/run.sh --port 8080:8080 --detach   # ==> Instance: 9f8e7d6c
+
+scripts/shell.sh 1a2b3c4d        # enter a specific instance
+scripts/stop.sh  9f8e7d6c        # stop just that one
+```
+
+When exactly one instance is running, `shell.sh` and `stop.sh` target it
+automatically and the id is optional; with several running they list the ids and
+ask you to pass one. All instances share the same auth and cache volumes.
+
 Pre-build images explicitly if you prefer (optional):
 
 ```bash
@@ -110,7 +130,6 @@ dedicated cache volume(s). Options accepted by all of them:
 | `--port H:C[/proto]` | A single exposed port (repeatable) |
 | `--host-services FILE` | File of `GWPORT:HOSTPORT[/proto][\|label]` (agent->host services) |
 | `--env FILE` | App env file (`--env-file`) for the agent's tasks |
-| `--name NAME` | Agent container name (default: `claude-agent`) |
 | `--detach` | Run in the background instead of attaching interactively |
 
 File formats are documented inline in `config/examples/`.
@@ -207,8 +226,14 @@ Named volumes are used (rather than host bind mounts) because Docker Desktop
 manages their ownership cleanly, they're portable, and they keep managed agent
 state separate from *your* code (which you bind-mount and want on the host).
 
-`scripts/stop.sh` keeps all volumes. `scripts/stop.sh --purge` removes the
-network and every sandbox volume (you'll log in again afterwards).
+`scripts/stop.sh <instance-id>` removes that instance's containers and its bridge
+network but always keeps the named volumes (they're shared across instances). To
+reset auth/caches, remove the volumes by hand once everything is stopped:
+
+```bash
+docker volume rm claude-config \
+  claude-java-m2 claude-java-gradle claude-rust-cargo claude-node-npm
+```
 
 ## Why scripts + `docker run` (not Compose)
 
@@ -245,8 +270,8 @@ regenerating on every run to do the same.
 |   |-- _lib.sh              # config & helpers
 |   |-- build.sh             # build images
 |   |-- start.sh             # generic launcher (docker run -it)
-|   |-- shell.sh             # extra shell into a running container (docker exec)
-|   `-- stop.sh              # stop (optionally --purge)
+|   |-- shell.sh             # extra shell into a running instance (docker exec)
+|   `-- stop.sh              # stop an instance: stop.sh [<instance-id>]
 |-- config/
 |   `-- examples/            # sample mounts / ports / host-services / app.env
 |-- examples/                # ready-to-run launch examples (e.g. claude-here.sh)

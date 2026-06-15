@@ -16,6 +16,11 @@
 # Interactive mode attaches a shell in the agent; exiting it tears the gateway
 # down. Persisted volumes (auth, sessions, caches) survive.
 #
+# Each launch is an independent instance with an auto-allocated id; its gateway,
+# agent and bridge are named *-<id>, so several can run in parallel (the only
+# clash to avoid is reusing a published host port). The id is printed at startup
+# and is how scripts/stop.sh and scripts/shell.sh target this instance.
+#
 # Usage:
 #   scripts/start.sh --image IMG [options]
 #
@@ -29,7 +34,6 @@
 #   --host-service GWPORT:HOSTPORT[/proto][|label]   Single host service (inline)
 #   --volume NAME:PATH        Named volume to mount (e.g. caches). Repeatable.
 #   --env    FILE             App env file passed to the container (--env-file)
-#   --name NAME               Container name (default: claude-agent)
 #   --detach                  Run in the background instead of attaching; enter
 #                             later with scripts/shell.sh, stop with stop.sh.
 #                             Note: detached containers do NOT auto-restart - the
@@ -55,12 +59,16 @@ while [[ $# -gt 0 ]]; do
         --host-service)  HOSTSVC_SPECS+=("$2"); shift 2 ;;
         --volume)        VOLUME_SPECS+=("$2"); shift 2 ;;
         --env)           ENV_FILE="$2"; shift 2 ;;
-        --name)          CLAUDE_NAME="$2"; shift 2 ;;
         --detach|-d)     DETACH=1; shift ;;
-        -h|--help)       sed -n '2,36p' "$0"; exit 0 ;;
+        -h|--help)       sed -n '2,41p' "$0"; exit 0 ;;
         *) die "Unknown option: $1" ;;
     esac
 done
+
+# Auto-allocate an instance id and derive all per-instance resource names, so
+# parallel launches never collide.
+instance_names "$(gen_instance_id)"
+log "Instance: $INSTANCE  (stop: scripts/stop.sh $INSTANCE)"
 
 [[ -n "$ENV_FILE" && ! -f "$ENV_FILE" ]] && die "env file not found: $ENV_FILE"
 # Pass docker an absolute, Windows-friendly path under Git Bash/MSYS.
@@ -133,6 +141,8 @@ for spec in "${VOLUME_SPECS[@]}"; do MOUNTS+=(-v "$spec"); done
 log "Starting gateway"
 docker rm -f "$GATEWAY_NAME" >/dev/null 2>&1 || true
 docker run -d --name "$GATEWAY_NAME" \
+    --label "${LABEL_INSTANCE}=${INSTANCE}" \
+    --label "${LABEL_ROLE}=gateway" \
     --network "$NET_NAME" \
     --user 65532:65532 \
     --cap-drop ALL \
@@ -157,6 +167,8 @@ docker run -d --name "$GATEWAY_NAME" \
 log "Installing firewall"
 docker rm -f "$FWINIT_NAME" >/dev/null 2>&1 || true
 if ! docker run --rm --name "$FWINIT_NAME" \
+        --label "${LABEL_INSTANCE}=${INSTANCE}" \
+        --label "${LABEL_ROLE}=firewall-init" \
         --network "container:${GATEWAY_NAME}" \
         --cap-drop ALL --cap-add NET_ADMIN --cap-add NET_RAW \
         --security-opt no-new-privileges:true \
@@ -165,12 +177,15 @@ if ! docker run --rm --name "$FWINIT_NAME" \
         -e "HOST_ALIAS=$HOST_ALIAS" \
         "$GATEWAY_IMAGE" /usr/local/bin/firewall-init.sh; then
     docker rm -f "$GATEWAY_NAME" >/dev/null 2>&1 || true
+    docker network rm "$NET_NAME" >/dev/null 2>&1 || true
     die "firewall-init failed; aborting"
 fi
 
 # --- Agent container arguments (unprivileged, hardened, read-only) ------------
 declare -a CLAUDE_ARGS=(
     --name "$CLAUDE_NAME"
+    --label "${LABEL_INSTANCE}=${INSTANCE}"
+    --label "${LABEL_ROLE}=agent"
     --network "container:${GATEWAY_NAME}"
     --user 1000:1000
     --cap-drop ALL
@@ -196,8 +211,8 @@ if [[ "$DETACH" -eq 1 ]]; then
     # Background: container runs its default CMD (sleep infinity).
     log "Starting claude container detached ($IMAGE)"
     docker run -d "${CLAUDE_ARGS[@]}" "$IMAGE" >/dev/null
-    log "Detached. Enter a shell with:  scripts/shell.sh"
-    log "Stop it with:                  scripts/stop.sh"
+    log "Detached. Enter a shell with:  scripts/shell.sh $INSTANCE"
+    log "Stop it with:                  scripts/stop.sh $INSTANCE"
     exit 0
 fi
 
@@ -206,6 +221,7 @@ fi
 teardown() {
     log "Stopping sandbox (volumes are kept)"
     docker rm -f "$CLAUDE_NAME" "$GATEWAY_NAME" >/dev/null 2>&1 || true
+    docker network rm "$NET_NAME" >/dev/null 2>&1 || true
 }
 trap teardown EXIT INT TERM
 

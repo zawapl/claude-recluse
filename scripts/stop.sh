@@ -1,20 +1,17 @@
 #!/usr/bin/env bash
-# Stop the sandbox. Keeps named volumes (auth, sessions, caches) by default.
-#   scripts/stop.sh           # remove containers, keep volumes + networks
-#   scripts/stop.sh --purge   # also remove networks and ALL sandbox volumes
+# Stop a sandbox instance: remove its containers and bridge network. Named
+# volumes (auth, sessions, caches) are shared across instances and always kept.
+#   scripts/stop.sh <instance-id>   # stop that instance
+#   scripts/stop.sh                 # stop the sole running instance
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_lib.sh"
 need docker
 
-log "Removing containers"
-docker rm -f "$CLAUDE_NAME" "$FWINIT_NAME" "$GATEWAY_NAME" >/dev/null 2>&1 || true
+# resolve_instance picks the requested id, or the sole running one, and dies with
+# a listing when the choice is ambiguous (none / several running).
+id="$(resolve_instance "${1:-}")"
+instance_names "$id"
 
-if [[ "${1:-}" == "--purge" ]]; then
-    warn "Purging network and volumes (auth, sessions, and caches will be lost)"
-    docker network rm "$NET_NAME" >/dev/null 2>&1 || true
-    docker volume rm \
-        claude-config \
-        claude-java-m2 claude-java-gradle \
-        claude-rust-cargo \
-        claude-node-npm >/dev/null 2>&1 || true
-fi
+log "Removing instance $id"
+docker rm -f "$CLAUDE_NAME" "$FWINIT_NAME" "$GATEWAY_NAME" >/dev/null 2>&1 || true
+docker network rm "$NET_NAME" >/dev/null 2>&1 || true
 log "Stopped."
