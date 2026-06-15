@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 #
 # Java-flavored Claude image. The canonical "extend the base" example: it adds
-# only the Java toolchain; the agent runtime, SSH, persistence, and the
+# only the Java toolchain; the agent runtime, persistence, and the
 # gateway-routing entrypoint are all inherited.
 #
 # Built as: claude-sandbox-java:latest   (FROM claude-sandbox:latest)

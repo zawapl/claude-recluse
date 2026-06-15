@@ -44,7 +44,7 @@ while [[ $# -gt 0 ]]; do
         --env)           ENV_FILE="$2"; shift 2 ;;
         --name)          CLAUDE_NAME="$2"; shift 2 ;;
         --detach|-d)     DETACH=1; shift ;;
-        -h|--help)       sed -n '2,30p' "$0"; exit 0 ;;
+        -h|--help)       sed -n '2,26p' "$0"; exit 0 ;;
         *) die "Unknown option: $1" ;;
     esac
 done
@@ -79,8 +79,17 @@ c2h_join="${c2h_join%,}"
 declare -a MOUNTS=()         # -v flags on the claude container
 for spec in "${MOUNT_SPECS[@]}"; do
     spec="${spec/#\~/$HOME}"
-    host="${spec%%:*}"
-    rest="${spec#*:}"
+    # Split HOST:CONTAINER[:ro] on the colon that separates host from container.
+    # A Windows host path starts with a drive letter (C:/... or C:\...), so its
+    # first colon is part of the path - keep it and split on the next colon.
+    if [[ "$spec" =~ ^[A-Za-z]:[\\/] ]]; then
+        after="${spec:2}"                  # drop the "C:" drive prefix
+        host="${spec:0:2}${after%%:*}"     # "C:" + path up to the next colon
+        rest="${after#*:}"
+    else
+        host="${spec%%:*}"
+        rest="${spec#*:}"
+    fi
     # Resolve the host side to an absolute path (handles ".", "./", "../x").
     if [[ "$host" != /* && "$host" != [A-Za-z]:* ]]; then
         if [[ -d "$host" ]]; then
@@ -110,9 +119,14 @@ declare -a CLAUDE_ARGS=(
 )
 
 # --- Start the gateway (background service) -----------------------------------
+# In detached mode the agent container gets --restart unless-stopped, so the
+# gateway needs it too; otherwise a host/Docker restart brings the agent back
+# with no working network. Interactive mode tears the gateway down on exit.
+GW_RESTART=(); [[ "$DETACH" -eq 1 ]] && GW_RESTART=(--restart unless-stopped)
 log "Starting gateway"
 docker rm -f "$GATEWAY_NAME" >/dev/null 2>&1 || true
 docker run -d --name "$GATEWAY_NAME" \
+    "${GW_RESTART[@]}" \
     --network "$NET_EXTERNAL" \
     --cap-add NET_ADMIN --cap-add NET_RAW \
     --sysctl net.ipv4.ip_forward=1 \

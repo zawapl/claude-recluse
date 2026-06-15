@@ -104,7 +104,7 @@ dedicated cache volume(s). Options accepted by all of them:
 | `--port H:C[/proto]` | A single exposed port (repeatable) |
 | `--host-services FILE` | File of `GWPORT:HOSTPORT[/proto]` (agent->host services) |
 | `--env FILE` | App env file (`--env-file`) for the agent's tasks |
-| `--name NAME` | Container name (run multiple sandboxes side by side) |
+| `--name NAME` | Agent container name (default: `claude-agent`) |
 | `--detach` | Run in the background instead of attaching interactively |
 
 File formats are documented inline in `config/examples/`.
@@ -222,6 +222,7 @@ regenerating on every run to do the same.
 |   `-- stop.sh              # stop (optionally --purge)
 |-- config/
 |   `-- examples/            # sample mounts / ports / host-services / app.env
+|-- examples/                # ready-to-run launch examples (e.g. claude-here.sh)
 `-- images/                  # each folder = a self-contained image + its scripts
     |-- gateway/             # NAT + port-forwarding firewall image
     |   |-- Dockerfile

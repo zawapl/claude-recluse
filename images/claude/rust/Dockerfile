@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 #
 # Rust-flavored Claude image (example). Adds the Rust toolchain on top of the
-# base; the agent runtime, SSH, persistence, and gateway routing are inherited.
+# base; the agent runtime, persistence, and gateway routing are inherited.
 #
 # Built as: claude-sandbox-rust:latest   (FROM claude-sandbox:latest)
 #
