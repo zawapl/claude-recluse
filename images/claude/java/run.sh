@@ -15,6 +15,9 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$HERE"; while [[ "$ROOT" != "/" && ! -f "$ROOT/scripts/_lib.sh" ]]; do ROOT="$(dirname "$ROOT")"; done
 source "$ROOT/scripts/_lib.sh"
 
+JAVA_IMAGE="$(lang_image_name "$HERE")"
+ensure_lang_image "$HERE" "$JAVA_IMAGE"   # build the Java image if it isn't present yet
+
 exec "$ROOT/scripts/start.sh" \
     --image "$JAVA_IMAGE" \
     --volume "claude-java-m2:/home/claude/.m2" \

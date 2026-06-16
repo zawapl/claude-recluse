@@ -15,9 +15,9 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # --- Names & defaults (override via environment) ------------------------------
 GATEWAY_IMAGE="${GATEWAY_IMAGE:-claude-sandbox-gateway:latest}"
 BASE_IMAGE="${BASE_IMAGE:-claude-sandbox:latest}"
-JAVA_IMAGE="${JAVA_IMAGE:-claude-sandbox-java:latest}"
-RUST_IMAGE="${RUST_IMAGE:-claude-sandbox-rust:latest}"
-NODE_IMAGE="${NODE_IMAGE:-claude-sandbox-node:latest}"
+# Language images (claude-sandbox-java/rust/node) are NOT defined here: each
+# language owns its image name and build logic in images/claude/<lang>/build.sh,
+# which uses the generic build_lang_image helper below.
 
 # Multiple sandboxes can run in parallel. Each is an "instance" identified by a
 # short id; the gateway, firewall-init, agent and network names are all derived
@@ -97,41 +97,48 @@ to_docker_path() {
 }
 
 # --- Image builds -------------------------------------------------------------
-build_gateway() {
-    log "Building gateway image ($GATEWAY_IMAGE)"
-    docker build -t "$GATEWAY_IMAGE" "$(to_docker_path "$ROOT/images/gateway")"
-}
-build_base() {
-    log "Building base claude image ($BASE_IMAGE)"
-    docker build -t "$BASE_IMAGE" "$(to_docker_path "$ROOT/images/claude/base")"
-}
-build_java() {
-    docker image inspect "$BASE_IMAGE" >/dev/null 2>&1 || build_base
-    log "Building java image ($JAVA_IMAGE)"
-    docker build --build-arg "BASE_IMAGE=$BASE_IMAGE" -t "$JAVA_IMAGE" "$(to_docker_path "$ROOT/images/claude/java")"
-}
-build_rust() {
-    docker image inspect "$BASE_IMAGE" >/dev/null 2>&1 || build_base
-    log "Building rust image ($RUST_IMAGE)"
-    docker build --build-arg "BASE_IMAGE=$BASE_IMAGE" -t "$RUST_IMAGE" "$(to_docker_path "$ROOT/images/claude/rust")"
-}
-build_node() {
-    docker image inspect "$BASE_IMAGE" >/dev/null 2>&1 || build_base
-    log "Building node image ($NODE_IMAGE)"
-    docker build --build-arg "BASE_IMAGE=$BASE_IMAGE" -t "$NODE_IMAGE" "$(to_docker_path "$ROOT/images/claude/node")"
+# The core gateway + base images are built by scripts/build.sh, which always
+# rebuilds both. The auto-build paths below shell out to it when an image is
+# missing, so there is a single place that knows how to build them.
+BUILD_SCRIPT="$ROOT/scripts/build.sh"
+
+# Default image name for a language directory (overridable per-language via an
+# env var). images/claude/node -> $NODE_IMAGE or claude-sandbox-node:latest.
+# Nothing language-specific is hard-coded: the name is derived from the dir, so
+# every language image is built the same way.
+lang_image_name() {
+    local lang var val
+    lang="$(basename "$1")"
+    var="$(printf '%s' "$lang" | tr '[:lower:]' '[:upper:]')_IMAGE"
+    val="${!var}"   # indirect: $JAVA_IMAGE / $RUST_IMAGE / $NODE_IMAGE if set
+    printf '%s' "${val:-claude-sandbox-${lang}:latest}"
 }
 
-# Ensure an image exists, building it if we know how.
+# Generic builder for a language image (FROM the base image), given its build
+# context dir. Used by scripts/build.sh and by each language's run.sh, so the
+# build path is shared and the language dirs only carry a Dockerfile + run.sh.
+build_lang_image() {
+    local dir="$1" image="${2:-$(lang_image_name "$1")}"
+    docker image inspect "$BASE_IMAGE" >/dev/null 2>&1 || "$BUILD_SCRIPT"
+    log "Building image ($image)"
+    docker build --build-arg "BASE_IMAGE=$BASE_IMAGE" -t "$image" "$(to_docker_path "$dir")"
+}
+
+# Build a language image only if it is missing (run.sh launch path).
+ensure_lang_image() {
+    local dir="$1" image="${2:-$(lang_image_name "$1")}"
+    docker image inspect "$image" >/dev/null 2>&1 || build_lang_image "$dir" "$image"
+}
+
+# Ensure an image exists, building it if we know how. The core gateway and base
+# images are (re)built by scripts/build.sh; language images are built ahead of
+# time by their own run.sh, so by the time start.sh asks they already exist.
 ensure_image() {
     local img="$1"
     docker image inspect "$img" >/dev/null 2>&1 && return 0
     case "$img" in
-        "$GATEWAY_IMAGE") build_gateway ;;
-        "$BASE_IMAGE")    build_base ;;
-        "$JAVA_IMAGE")    build_java ;;
-        "$RUST_IMAGE")    build_rust ;;
-        "$NODE_IMAGE")    build_node ;;
-        *) die "Image '$img' not found and no build rule is defined for it." ;;
+        "$GATEWAY_IMAGE"|"$BASE_IMAGE") "$BUILD_SCRIPT" ;;
+        *) die "Image '$img' not found and no build rule is defined for it. Build it with images/claude/<lang>/run.sh." ;;
     esac
 }
 

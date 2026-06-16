@@ -9,12 +9,13 @@ A Docker-based sandbox that runs Claude Code in an isolated container with contr
 ## Building images
 
 ```bash
-scripts/build.sh              # gateway + base only
-scripts/build.sh all          # gateway + base + java + rust + node
-scripts/build.sh <target>     # one of: gateway | base | java | rust | node
+scripts/build.sh              # always (re)builds both the gateway + base images
 ```
 
-Language launchers (`images/claude/<lang>/run.sh`) auto-build missing images on first launch.
+`build.sh` takes no arguments and always rebuilds both core images. Language
+images (java/rust/node) are built on demand by their own launcher
+(`images/claude/<lang>/run.sh`), which also auto-builds the base/gateway via
+`build.sh` if they are missing on first launch.
 
 ## Running the sandbox
 
@@ -81,11 +82,11 @@ Egress NAT to the internet is **not** done by the gateway any more — Docker ma
 
 The rootfs is read-only; `$HOME` is a writable tmpfs with named volumes layered on subpaths (`.claude`, `.m2`, `.npm`, `.cargo/registry`, …). IPv4-only resolution is enforced via `RES_OPTIONS=no-aaaa` / `NODE_OPTIONS=--dns-result-order=ipv4first` (no resolv.conf rewrite). The Rust image keeps its toolchain in `/usr/local` (not `$HOME`) so the tmpfs home doesn't shadow it.
 
-Language images (`images/claude/java|rust|node/`) are `FROM claude-sandbox:latest`, add their toolchain, and their `run.sh` attaches dedicated cache volumes (e.g. `claude-java-m2`, `claude-rust-cargo`).
+Language images (`images/claude/java|rust|node/`) are `FROM claude-sandbox:latest`, add their toolchain, and carry just a `Dockerfile` + a `run.sh`. They share one generic build path: the image name is derived from the directory (`images/claude/<lang>` → `claude-sandbox-<lang>:latest`, overridable via `$<LANG>_IMAGE`), and `run.sh` calls `ensure_lang_image` to build it on demand before launching, then attaches dedicated cache volumes (e.g. `claude-java-m2`, `claude-rust-cargo`). There is no per-language build script — each `run.sh` builds its own image on demand via `ensure_lang_image`.
 
 ### Shared library (`scripts/_lib.sh`)
 
-Sourced by all scripts. Defines image names and per-instance name *prefixes* (overridable via env), the instance helpers (`gen_instance_id`, `instance_names`, `running_instances`, `resolve_instance`), `build_*` functions, `ensure_image`, `ensure_network`, and `read_list` (parses config files, stripping comments/blanks). `instance_names <id>` derives the `GATEWAY_NAME`/`FWINIT_NAME`/`CLAUDE_NAME`/`NET_NAME` globals from an id; `resolve_instance` is how `stop.sh`/`shell.sh` pick a target. Sets `MSYS_NO_PATHCONV=1` for Git Bash/Windows compatibility; `to_docker_path()` converts Unix paths to Windows form under MSYS.
+Sourced by all scripts. Defines the core image names (`GATEWAY_IMAGE`, `BASE_IMAGE`) and per-instance name *prefixes* (overridable via env), the instance helpers (`gen_instance_id`, `instance_names`, `running_instances`, `resolve_instance`), the generic language-image helpers — `lang_image_name <dir>` (derives `claude-sandbox-<lang>:latest`), `build_lang_image <dir>` and `ensure_lang_image <dir>` (build-if-missing) — `ensure_image` (shells out to `scripts/build.sh` for the gateway/base images), `ensure_network`, and `read_list` (parses config files, stripping comments/blanks). `instance_names <id>` derives the `GATEWAY_NAME`/`FWINIT_NAME`/`CLAUDE_NAME`/`NET_NAME` globals from an id; `resolve_instance` is how `stop.sh`/`shell.sh` pick a target. Sets `MSYS_NO_PATHCONV=1` for Git Bash/Windows compatibility; `to_docker_path()` converts Unix paths to Windows form under MSYS.
 
 ### Persistence (named volumes)
 
@@ -105,7 +106,7 @@ Lines starting with `#` and blank lines are ignored. `~` expands; relative paths
 
 ## Adding a new language image
 
+Language images share one generic build path, so the shared scripts stay language-agnostic and no edits to `scripts/` are needed — any `images/claude/<lang>` with a `run.sh` is built on demand by that `run.sh` via `ensure_lang_image`.
+
 1. `images/claude/<lang>/Dockerfile` — `FROM claude-sandbox:latest`, install toolchain, place caches under `/home/claude/`
-2. `images/claude/<lang>/run.sh` — copy an existing `run.sh`, set `--image "$<LANG>_IMAGE"` and `--volume` flags for cache dirs
-3. `scripts/_lib.sh` — add `<LANG>_IMAGE` variable and `build_<lang>()` function
-4. `scripts/build.sh` — add a `<lang>` case and include it in `all`
+2. `images/claude/<lang>/run.sh` — copy an existing `run.sh`; it derives `<LANG>_IMAGE` via `lang_image_name "$HERE"`, calls `ensure_lang_image "$HERE" "$<LANG>_IMAGE"` to build on demand, then `exec`s `start.sh` with `--image` and the `--volume` flags for its cache dirs. The image name defaults to `claude-sandbox-<lang>:latest`.

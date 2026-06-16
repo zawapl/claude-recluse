@@ -14,6 +14,9 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$HERE"; while [[ "$ROOT" != "/" && ! -f "$ROOT/scripts/_lib.sh" ]]; do ROOT="$(dirname "$ROOT")"; done
 source "$ROOT/scripts/_lib.sh"
 
+RUST_IMAGE="$(lang_image_name "$HERE")"
+ensure_lang_image "$HERE" "$RUST_IMAGE"   # build the Rust image if it isn't present yet
+
 exec "$ROOT/scripts/start.sh" \
     --image "$RUST_IMAGE" \
     --volume "claude-rust-cargo:/home/claude/.cargo/registry" \

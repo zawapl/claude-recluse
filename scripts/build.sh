@@ -1,19 +1,12 @@
 #!/usr/bin/env bash
-# Build sandbox images.
-#   scripts/build.sh            # gateway + base
-#   scripts/build.sh all        # gateway + base + java + rust + node
-#   scripts/build.sh gateway|base|java|rust|node
+# Build the core sandbox images: both the gateway and the base claude image.
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_lib.sh"
 need docker
 
-case "${1:-default}" in
-    default) build_gateway; build_base ;;
-    all)     build_gateway; build_base; build_java; build_rust; build_node ;;
-    gateway) build_gateway ;;
-    base)    build_base ;;
-    java)    build_java ;;
-    rust)    build_rust ;;
-    node)    build_node ;;
-    *) die "Usage: build.sh [default|all|gateway|base|java|rust|node]" ;;
-esac
+log "Building gateway image ($GATEWAY_IMAGE)"
+docker build -t "$GATEWAY_IMAGE" "$(to_docker_path "$ROOT/images/gateway")"
+
+log "Building base claude image ($BASE_IMAGE)"
+docker build -t "$BASE_IMAGE" "$(to_docker_path "$ROOT/images/claude/base")"
+
 log "Done."
