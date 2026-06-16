@@ -10,7 +10,7 @@ set -eo pipefail
 export MSYS_NO_PATHCONV=1
 export MSYS2_ARG_CONV_EXCL='*'
 
-# Per-instance name prefixes + labels (must match _lib.sh defaults).
+# Per-instance name prefixes + labels.
 GATEWAY_PREFIX="${GATEWAY_PREFIX:-claude-gateway}"
 FWINIT_PREFIX="${FWINIT_PREFIX:-claude-firewall-init}"
 CLAUDE_PREFIX="${CLAUDE_PREFIX:-claude-agent}"

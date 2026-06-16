@@ -10,7 +10,7 @@ set -eo pipefail
 export MSYS_NO_PATHCONV=1
 export MSYS2_ARG_CONV_EXCL='*'
 
-# Agent container name prefix + labels (must match _lib.sh defaults).
+# Agent container name prefix + labels.
 CLAUDE_PREFIX="${CLAUDE_PREFIX:-claude-agent}"
 LABEL_INSTANCE="claude.sandbox.instance"
 LABEL_ROLE="claude.sandbox.role"

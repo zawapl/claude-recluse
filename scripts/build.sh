@@ -10,7 +10,7 @@ export MSYS2_ARG_CONV_EXCL='*'
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
-# Core image names (override via environment; must match _lib.sh defaults).
+# Core image names (override via environment).
 GATEWAY_IMAGE="${GATEWAY_IMAGE:-claude-sandbox-gateway:latest}"
 BASE_IMAGE="${BASE_IMAGE:-claude-sandbox:latest}"
 
