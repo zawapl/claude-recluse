@@ -9,13 +9,14 @@ A Docker-based sandbox that runs Claude Code in an isolated container with contr
 ## Building images
 
 ```bash
-scripts/build.sh              # always (re)builds both the gateway + base images
+scripts/build.sh              # builds the gateway + base images that are missing
 ```
 
-`build.sh` takes no arguments and always rebuilds both core images. Language
-images (java/rust/node) are built on demand by their own launcher
-(`images/claude/<lang>/run.sh`), which also auto-builds the base/gateway via
-`build.sh` if they are missing on first launch.
+`build.sh` takes no arguments and builds only the core images that are missing,
+skipping any already present (remove an image with `docker rmi` to force a
+rebuild). Language images (java/rust/node) are built on demand by their own
+launcher (`images/claude/<lang>/run.sh`), which also auto-builds the
+base/gateway via `build.sh` if they are missing on first launch.
 
 ## Running the sandbox
 
