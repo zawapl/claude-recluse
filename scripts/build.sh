@@ -45,5 +45,3 @@ else
     log "Building base claude image ($BASE_IMAGE)"
     docker build -t "$BASE_IMAGE" "$(to_docker_path "$ROOT/images/claude/base")"
 fi
-
-log "Done."

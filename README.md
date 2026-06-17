@@ -140,10 +140,12 @@ Each image folder is self-contained. To add, say, Go:
 
 1. `images/claude/go/Dockerfile` - `FROM claude-sandbox:latest`, install the
    toolchain, point its cache at a path under `/home/claude`.
-2. `images/claude/go/run.sh` - copy an existing `run.sh`, set `--image
-   "$GO_IMAGE"` and `--volume claude-go-cache:/home/claude/go/pkg/mod`.
-3. Add `GO_IMAGE` + a `build_go` rule in `scripts/_lib.sh` (and a `go` case in
-   `scripts/build.sh`).
+2. `images/claude/go/run.sh` - copy an existing `run.sh`. It is self-contained:
+   it derives `GO_IMAGE` (default `claude-sandbox-go:latest`), builds the image
+   on demand if missing (running `scripts/build.sh` first for the base), then
+   `exec`s `start.sh` with `--image` and `--volume claude-go-cache:/home/claude/go/pkg/mod`.
+
+No edits to `scripts/` are needed - the shared scripts stay language-agnostic.
 
 Everything else - the interactive entrypoint, the firewall, persistence - is
 inherited from the base.
@@ -266,8 +268,7 @@ regenerating on every run to do the same.
 
 ```
 .
-|-- scripts/                 # shared engine (drives gateway + firewall + agent)
-|   |-- _lib.sh              # config & helpers
+|-- scripts/                 # self-contained scripts (gateway + firewall + agent)
 |   |-- build.sh             # build images
 |   |-- start.sh             # generic launcher (docker run -it)
 |   |-- shell.sh             # extra shell into a running instance (docker exec)

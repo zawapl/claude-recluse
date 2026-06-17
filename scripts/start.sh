@@ -40,8 +40,71 @@
 #                             firewall is installed once at launch, so after a
 #                             host/Docker restart you must re-run this launcher.
 #
-source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/_lib.sh"
-need docker
+# Note: nounset (-u) is intentionally NOT set - macOS ships bash 3.2, where
+# expanding an empty array under `set -u` aborts the script.
+set -eo pipefail
+
+# On Git Bash / MSYS (Windows), stop the shell from auto-rewriting Unix-looking
+# arguments (e.g. /workspace, the host:container ':' separator) when it invokes
+# the native docker.exe. We convert host paths ourselves via to_docker_path().
+export MSYS_NO_PATHCONV=1
+export MSYS2_ARG_CONV_EXCL='*'
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+# --- Names & defaults (override via environment) ------------------------------
+# Core image names. Language images (claude-sandbox-java/rust/node) own their
+# image name and build logic in images/claude/<lang>/run.sh.
+GATEWAY_IMAGE="${GATEWAY_IMAGE:-claude-sandbox-gateway:latest}"
+BASE_IMAGE="${BASE_IMAGE:-claude-sandbox:latest}"
+
+# Per-instance resource name prefixes; the instance id is appended at runtime so
+# parallel launches never collide. Each instance gets its own user-defined bridge
+# (claude-net-<id>) - required for Docker's embedded DNS (127.0.0.11), which the
+# agent relies on for name resolution.
+GATEWAY_PREFIX="${GATEWAY_PREFIX:-claude-gateway}"
+FWINIT_PREFIX="${FWINIT_PREFIX:-claude-firewall-init}"
+CLAUDE_PREFIX="${CLAUDE_PREFIX:-claude-agent}"
+NET_PREFIX="${NET_PREFIX:-claude-net}"
+HOST_ALIAS="${HOST_ALIAS:-host.docker.internal}"
+
+# Docker label keys used to discover instances and their roles.
+LABEL_INSTANCE="claude.sandbox.instance"
+LABEL_ROLE="claude.sandbox.role"
+
+log()  { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
+die()  { printf '\033[1;31m[error]\033[0m %s\n' "$*" >&2; exit 1; }
+
+# Convert a bind-mount host path to the form Docker expects. Under Git Bash/MSYS
+# (Windows) this turns /c/Users/me/x into C:/Users/me/x; elsewhere it's a no-op.
+to_docker_path() {
+    local p="$1"
+    if command -v cygpath >/dev/null 2>&1; then
+        cygpath -m "$p"
+    else
+        printf '%s' "$p"
+    fi
+}
+
+# Ensure a core image exists, building it via scripts/build.sh if missing.
+# Language images are built ahead of time by their own (self-contained) run.sh,
+# so by the time start.sh asks they already exist.
+ensure_image() {
+    local img="$1"
+    docker image inspect "$img" >/dev/null 2>&1 && return 0
+    case "$img" in
+        "$GATEWAY_IMAGE"|"$BASE_IMAGE") "$ROOT/scripts/build.sh" ;;
+        *) die "Image '$img' not found and no build rule is defined for it. Build it with images/claude/<lang>/run.sh." ;;
+    esac
+}
+
+# Echo non-comment, non-blank, trimmed lines of a file (if it exists).
+read_list() {
+    local f="$1"; [[ -f "$f" ]] || return 0
+    sed 's/#.*//' "$f" | sed 's/[[:space:]]\+$//; s/^[[:space:]]\+//' | grep -v '^$' || true
+}
+
+command -v docker >/dev/null 2>&1 || die "'docker' is required but not installed."
 
 IMAGE="$BASE_IMAGE"
 DETACH=0
@@ -66,8 +129,13 @@ while [[ $# -gt 0 ]]; do
 done
 
 # Auto-allocate an instance id and derive all per-instance resource names, so
-# parallel launches never collide.
-instance_names "$(gen_instance_id)"
+# parallel launches never collide. The id uses bash's $RANDOM to stay portable
+# across macOS bash 3.2, Linux and Git Bash (no /dev/urandom).
+INSTANCE="$(printf '%04x%04x' "$RANDOM" "$RANDOM")"
+GATEWAY_NAME="${GATEWAY_PREFIX}-${INSTANCE}"
+FWINIT_NAME="${FWINIT_PREFIX}-${INSTANCE}"
+CLAUDE_NAME="${CLAUDE_PREFIX}-${INSTANCE}"
+NET_NAME="${NET_PREFIX}-${INSTANCE}"
 log "Instance: $INSTANCE  (stop: scripts/stop.sh $INSTANCE)"
 
 [[ -n "$ENV_FILE" && ! -f "$ENV_FILE" ]] && die "env file not found: $ENV_FILE"
@@ -76,7 +144,14 @@ log "Instance: $INSTANCE  (stop: scripts/stop.sh $INSTANCE)"
 
 ensure_image "$GATEWAY_IMAGE"
 ensure_image "$IMAGE"
-ensure_network
+
+# Create this instance's bridge network if it does not already exist.
+docker network inspect "$NET_NAME" >/dev/null 2>&1 || {
+    log "Creating network $NET_NAME"
+    docker network create --driver bridge \
+        --label "${LABEL_INSTANCE}=${INSTANCE}" \
+        "$NET_NAME" >/dev/null
+}
 
 # --- Assemble forwarding specs ------------------------------------------------
 declare -a PUBLISH=()        # -p flags on the gateway (host -> claude)
@@ -223,6 +298,9 @@ teardown() {
     docker rm -f "$CLAUDE_NAME" "$GATEWAY_NAME" >/dev/null 2>&1 || true
     docker network rm "$NET_NAME" >/dev/null 2>&1 || true
 }
-trap teardown EXIT INT TERM
+
+trap teardown INT TERM
 
 docker run -it --rm "${CLAUDE_ARGS[@]}" "$IMAGE" claude
+
+teardown
