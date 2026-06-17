@@ -153,6 +153,26 @@ docker network inspect "$NET_NAME" >/dev/null 2>&1 || {
         "$NET_NAME" >/dev/null
 }
 
+# --- Teardown + traps ---------------------------------------------------------
+# Remove this instance's containers + bridge (volumes are shared and kept).
+# Idempotent, so it's safe whether it fires once or twice. Installed as an EXIT
+# trap from here on - the earliest point the network/gateway can exist - so ANY
+# exit cleans up: a set -e error, a signal, or the normal end of an interactive
+# session. The signal traps just convert the signal into an exit so the single
+# EXIT handler does the work (and the exit status reflects the signal).
+# Caveats: SIGKILL / host crash / Docker restart can't be trapped - recover those
+# leftovers with `scripts/stop.sh --all`. Detached mode clears the trap below so
+# the instance it just launched is left running.
+teardown() {
+    log "Stopping sandbox (volumes are kept)"
+    docker rm -f "$CLAUDE_NAME" "$GATEWAY_NAME" >/dev/null 2>&1 || true
+    docker network rm "$NET_NAME" >/dev/null 2>&1 || true
+}
+trap teardown EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+trap 'exit 129' HUP
+
 # --- Assemble forwarding specs ------------------------------------------------
 declare -a PUBLISH=()        # -p flags on the gateway (host -> claude)
 h2c_join=""                  # HOST_TO_CLAUDE_PORTS (firewall: which inbound ports to allow)
@@ -251,9 +271,7 @@ if ! docker run --rm --name "$FWINIT_NAME" \
         -e "HOST_TO_CLAUDE_PORTS=$h2c_join" \
         -e "HOST_ALIAS=$HOST_ALIAS" \
         "$GATEWAY_IMAGE" /usr/local/bin/firewall-init.sh; then
-    docker rm -f "$GATEWAY_NAME" >/dev/null 2>&1 || true
-    docker network rm "$NET_NAME" >/dev/null 2>&1 || true
-    die "firewall-init failed; aborting"
+    die "firewall-init failed; aborting"   # the EXIT trap tears the gateway + network down
 fi
 
 # --- Agent container arguments (unprivileged, hardened, read-only) ------------
@@ -288,19 +306,11 @@ if [[ "$DETACH" -eq 1 ]]; then
     docker run -d "${CLAUDE_ARGS[@]}" "$IMAGE" >/dev/null
     log "Detached. Enter a shell with:  scripts/shell.sh $INSTANCE"
     log "Stop it with:                  scripts/stop.sh $INSTANCE"
+    # Keep the instance running: don't let the EXIT trap tear down what we detached.
+    trap - EXIT INT TERM HUP
     exit 0
 fi
 
-# Interactive: attach to the agent. Exiting ends the session and the whole
-# sandbox is torn down afterwards (volumes are kept).
-teardown() {
-    log "Stopping sandbox (volumes are kept)"
-    docker rm -f "$CLAUDE_NAME" "$GATEWAY_NAME" >/dev/null 2>&1 || true
-    docker network rm "$NET_NAME" >/dev/null 2>&1 || true
-}
-
-trap teardown INT TERM
-
+# Interactive: attach to the agent. When this returns - or the script is signalled
+# - the EXIT trap installed above tears the sandbox down (volumes are kept).
 docker run -it --rm "${CLAUDE_ARGS[@]}" "$IMAGE" claude
-
-teardown

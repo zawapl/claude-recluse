@@ -3,6 +3,9 @@
 # volumes (auth, sessions, caches) are shared across instances and always kept.
 #   scripts/stop.sh <instance-id>   # stop that instance
 #   scripts/stop.sh                 # stop the sole running instance
+#   scripts/stop.sh --all           # remove EVERY sandbox instance, incl. orphans
+#                                     (gateways/networks left by an un-trappable
+#                                      kill of start.sh - SIGKILL, host crash, ...)
 set -eo pipefail
 
 # On Git Bash / MSYS (Windows), stop the shell from auto-rewriting Unix-looking
@@ -23,9 +26,24 @@ die() { printf '\033[1;31m[error]\033[0m %s\n' "$*" >&2; exit 1; }
 
 command -v docker >/dev/null 2>&1 || die "'docker' is required but not installed."
 
+id="${1:-}"
+
+# --all: sweep every sandbox instance, keyed on our labels rather than on the
+# run state, so it also reaps orphans - a gateway + bridge whose start.sh was
+# killed with a signal it couldn't trap (SIGKILL), or left behind by a host /
+# Docker daemon restart. Containers go first so their networks have no endpoints.
+if [[ "$id" == "--all" ]]; then
+    log "Removing all sandbox instances (incl. orphans)"
+    cids="$(docker ps -aq --filter "label=${LABEL_INSTANCE}" 2>/dev/null || true)"
+    [[ -n "$cids" ]] && docker rm -f $cids >/dev/null 2>&1 || true
+    nids="$(docker network ls -q --filter "label=${LABEL_INSTANCE}" 2>/dev/null || true)"
+    [[ -n "$nids" ]] && docker network rm $nids >/dev/null 2>&1 || true
+    log "Stopped all."
+    exit 0
+fi
+
 # Resolve the target instance: the requested id ($1), or the sole running one;
 # fail with a listing when the choice is ambiguous (none / several running).
-id="${1:-}"
 if [[ -z "$id" ]]; then
     # ids of instances whose agent container is currently running.
     found="$(docker ps --filter "label=${LABEL_ROLE}=agent" \

@@ -39,8 +39,12 @@ scripts/stop.sh  [<instance-id>]   # remove that instance's containers + bridge
 
 `shell.sh`/`stop.sh` take a single positional instance id; with no argument they
 target the sole running instance (and list the ids if several are running).
-Named volumes are always kept; to reset auth/caches, `docker volume rm` them
-manually once stopped. To run detached instead of interactive:
+`stop.sh --all` removes every instance at once, including orphaned gateways/bridges
+left behind when `start.sh` was killed by a signal it can't trap (SIGKILL, host or
+Docker-daemon restart) — its normal teardown runs from an EXIT trap that covers
+errors and ordinary signals, but not those. Named volumes are always kept; to reset
+auth/caches, `docker volume rm` them manually once stopped. To run detached instead
+of interactive:
 
 ```bash
 images/claude/node/run.sh --detach   # prints "==> Instance: <id>"
@@ -64,7 +68,7 @@ All three roles of one instance run on a single user-defined bridge; the agent a
 
 ### Parallel instances
 
-Multiple sandboxes can run at once. Each launch is an **instance** identified by a short id that `start.sh` auto-allocates (from bash's `$RANDOM`) and prints at startup — there is no flag to set it. The gateway, firewall-init, agent and bridge are all named `*-<id>` (`claude-gateway-<id>`, `claude-agent-<id>`, `claude-net-<id>`, …) and the containers + network carry Docker labels (`claude.sandbox.instance=<id>`, `claude.sandbox.role=gateway|firewall-init|agent`). Each instance gets its **own bridge**, so instances are isolated at L2 as well as by their separate netns/iptables. The only thing shared across instances is the set of named volumes (auth/sessions in `claude-config`, per-language caches) — so concurrent agents see the same auth and caches. Host port publications (`--port`) still clash if two instances pick the same host port; that's the one collision the user must avoid. `stop.sh`/`shell.sh` take a single positional instance id; they discover running instances via the labels and default to the sole running one, requiring the id only when several are running.
+Multiple sandboxes can run at once. Each launch is an **instance** identified by a short id that `start.sh` auto-allocates (from bash's `$RANDOM`) and prints at startup — there is no flag to set it. The gateway, firewall-init, agent and bridge are all named `*-<id>` (`claude-gateway-<id>`, `claude-agent-<id>`, `claude-net-<id>`, …) and the containers + network carry Docker labels (`claude.sandbox.instance=<id>`, `claude.sandbox.role=gateway|firewall-init|agent`). Each instance gets its **own bridge**, so instances are isolated at L2 as well as by their separate netns/iptables. The only thing shared across instances is the set of named volumes (auth/sessions in `claude-config`, per-language caches) — so concurrent agents see the same auth and caches. Host port publications (`--port`) still clash if two instances pick the same host port; that's the one collision the user must avoid. `stop.sh`/`shell.sh` take a single positional instance id; they discover running instances via the labels and default to the sole running one, requiring the id only when several are running. `stop.sh --all` uses the same labels to sweep every instance regardless of run state, so it also reaps orphans — a gateway + bridge whose `start.sh` was killed before its EXIT-trap teardown could run (e.g. SIGKILL or a host/Docker restart).
 
 Privilege model: only the short-lived `firewall-init` ever holds `NET_ADMIN`, and it exits before the agent starts, so the firewall is immutable from inside the running sandbox. The gateway and agent both run non-root, `--cap-drop ALL`, `--security-opt no-new-privileges`, and `--read-only` root filesystems.
 
