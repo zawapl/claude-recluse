@@ -39,3 +39,8 @@
 # Extra named volumes to mount: NAME:CONTAINER_PATH
 # volumes:
 #   - my-cache:/home/claude/.cache
+
+# Custom /etc/hosts entries for the agent: HOSTNAME:IP
+# add_hosts:
+#   - myserver:192.168.1.100
+#   - db.internal:10.0.0.5

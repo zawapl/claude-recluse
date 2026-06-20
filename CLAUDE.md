@@ -100,7 +100,7 @@ There is no `scripts/_lib.sh`: each script (`start.sh`, `stop.sh`, `shell.sh`, `
 
 ### Config file format (`config/examples/sandbox.yaml`)
 
-`--config-file` is repeatable. All flags and config files are processed in the order they appear on the command line: for scalar keys (`image`, `detach`) the last occurrence wins; for list keys (`env`, `mounts`, `ports`, `host_services`, `volumes`) items accumulate in order.
+`--config-file` is repeatable. All flags and config files are processed in the order they appear on the command line: for scalar keys (`image`, `detach`) the last occurrence wins; for list keys (`env`, `mounts`, `ports`, `host_services`, `volumes`, `add_hosts`) items accumulate in order.
 
 ```yaml
 image: claude-recluse-node:latest   # Docker image (set automatically by language launchers)
@@ -115,6 +115,8 @@ host_services:
   - 5432:5432|postgres               # GWPORT:HOSTPORT[/proto][|label]
 volumes:
   - my-cache:/home/claude/.cache     # NAME:CONTAINER_PATH
+add_hosts:
+  - myserver:192.168.1.100           # HOSTNAME:IP (custom /etc/hosts entries)
 ```
 
 `~` expands to `$HOME`; relative paths resolve against the current directory. Lines starting with `#` and blank lines are ignored. Do not put `ANTHROPIC_API_KEY` in `env` — auth is done interactively and persists on the `claude-recluse-config` volume.

@@ -34,6 +34,7 @@
 #   --config-file FILE                    YAML config file providing defaults for any of
 #                                         the above. Repeatable; later files and inline
 #                                         flags win on scalars, lists accumulate.
+#   --add-host HOSTNAME:IP                Add a custom /etc/hosts entry in the agent. Repeatable.
 #   --detach                              Run in the background instead of attaching; enter
 #                                         later with scripts/shell.sh, stop with stop.sh.
 #                                         Note: detached containers do NOT auto-restart - the
@@ -53,6 +54,8 @@
 #     - 5432:5432|postgres
 #   volumes:
 #     - my-cache:/home/claude/.cache
+#   add_hosts:
+#     - myserver:192.168.1.100
 #
 # Note: nounset (-u) is intentionally NOT set - macOS ships bash 3.2, where
 # expanding an empty array under `set -u` aborts the script.
@@ -126,7 +129,7 @@ load_config_file() {
             case "$key" in
                 image)  [[ -n "$value" ]] && IMAGE="$value" ;;
                 detach) [[ "$value" == "true" || "$value" == "yes" || "$value" == "1" ]] && DETACH=1 ;;
-                env|mounts|ports|host_services|volumes) ;;
+                env|mounts|ports|host_services|volumes|add_hosts) ;;
                 *) die "Unknown config key '$key' in $cfg_file" ;;
             esac
         elif [[ "$line" =~ ^[[:space:]]+-[[:space:]]+(.*) ]]; then
@@ -138,6 +141,7 @@ load_config_file() {
                 ports)         PORT_SPECS+=("$item") ;;
                 host_services) HOSTSVC_SPECS+=("$item") ;;
                 volumes)       VOLUME_SPECS+=("$item") ;;
+                add_hosts)     ADD_HOST_SPECS+=("$item") ;;
                 *) die "Unexpected list item under '$section' in $cfg_file" ;;
             esac
         fi
@@ -148,7 +152,8 @@ command -v docker >/dev/null 2>&1 || die "'docker' is required but not installed
 
 IMAGE="$BASE_IMAGE"
 DETACH=0
-declare -a ENV_SPECS=() MOUNT_SPECS=() PORT_SPECS=() HOSTSVC_SPECS=() VOLUME_SPECS=()
+HOSTS_FILE=""
+declare -a ENV_SPECS=() MOUNT_SPECS=() PORT_SPECS=() HOSTSVC_SPECS=() VOLUME_SPECS=() ADD_HOST_SPECS=()
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -159,6 +164,8 @@ while [[ $# -gt 0 ]]; do
         --volume)        VOLUME_SPECS+=("$2"); shift 2 ;;
         --env)           [[ "$2" == *=* ]] || die "--env requires KEY=VALUE, got: $2"
                          ENV_SPECS+=("$2"); shift 2 ;;
+        --add-host)      [[ "$2" == *:* ]] || die "--add-host requires HOSTNAME:IP, got: $2"
+                         ADD_HOST_SPECS+=("$2"); shift 2 ;;
         --config-file)   load_config_file "$2"; shift 2 ;;
         --detach|-d)     DETACH=1; shift ;;
         -h|--help)       awk 'NR>1{if(/^[^#]/)exit; print}' "$0"; exit 0 ;;
@@ -201,6 +208,7 @@ teardown() {
     log "Stopping sandbox (volumes are kept)"
     docker rm -f "$CLAUDE_NAME" "$GATEWAY_NAME" >/dev/null 2>&1 || true
     docker network rm "$NET_NAME" >/dev/null 2>&1 || true
+    [[ -n "$HOSTS_FILE" ]] && rm -f "$HOSTS_FILE" 2>/dev/null || true
 }
 
 trap teardown EXIT
@@ -266,6 +274,28 @@ for spec in "${MOUNT_SPECS[@]}"; do
     MOUNTS+=(-v "${host}:${rest}")
 done
 for spec in "${VOLUME_SPECS[@]}"; do MOUNTS+=(-v "$spec"); done
+
+# If custom host entries are specified, generate a hosts file and bind-mount it.
+# --add-host is not supported when sharing another container's network namespace
+# (--network container:...), so we pre-generate the file on the host instead.
+# The file is cleaned up by teardown().
+if [[ ${#ADD_HOST_SPECS[@]} -gt 0 ]]; then
+    HOSTS_FILE="/tmp/claude-recluse-hosts-${INSTANCE}"
+    {
+        printf '127.0.0.1\tlocalhost\n'
+        printf '::1\t\tlocalhost ip6-localhost ip6-loopback\n'
+        printf 'fe00::0\t\tip6-localnet\n'
+        printf 'ff00::0\t\tip6-mcastprefix\n'
+        printf 'ff02::1\t\tip6-allnodes\n'
+        printf 'ff02::2\t\tip6-allrouters\n'
+        for spec in "${ADD_HOST_SPECS[@]}"; do
+            host="${spec%%:*}"
+            ip="${spec#*:}"
+            printf '%s\t%s\n' "$ip" "$host"
+        done
+    } > "$HOSTS_FILE"
+    MOUNTS+=(-v "$(to_docker_path "$HOSTS_FILE"):/etc/hosts:ro")
+fi
 
 declare -a ENV_ARGS=()
 for spec in "${ENV_SPECS[@]}"; do ENV_ARGS+=(-e "$spec"); done
