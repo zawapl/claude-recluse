@@ -33,7 +33,7 @@ ENV RUSTUP_HOME=/usr/local/rustup \
     PATH=/usr/local/cargo/bin:${PATH}
 RUN curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs \
         | sh -s -- -y --no-modify-path --profile minimal --default-toolchain "${RUST_VERSION}" \
-    && rustup component add clippy rustfmt
+    && rustup component add clippy rustfmt rust-analyzer
 
 # At runtime, cargo writes its caches under a writable $HOME; the entire
 # .cargo dir is backed by a named volume. The toolchain/shims stay in /usr/local.
