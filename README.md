@@ -59,11 +59,11 @@ the same options and auto-build any missing image.
 images/claude/java/run.sh --config-file ./config/examples/sandbox.yaml
 
 # Rust — inline flags
-images/claude/rust/run.sh --mount ~/code/my-crate:/workspace/crate --port 8080:8080
+images/claude/rust/run.sh --mount ~/code/my-crate:/workspace/crate --publish 8080:8080
 
 # Node — mix: config file base + inline override
 images/claude/node/run.sh --config-file ./config/examples/sandbox.yaml \
-                           --mount ~/code/app:/workspace/app --port 3000:3000
+                           --mount ~/code/app:/workspace/app --publish 3000:3000
 ```
 
 Any of these boots the gateway and drops you straight into an interactive
@@ -92,13 +92,13 @@ scripts/stop.sh                        # stop when done
 
 Each launch is an independent **instance** with its own gateway, agent and
 bridge network, so you can run as many in parallel as you like — the only thing
-to keep clear of is reusing the same published host port (`--port`). Every
+to keep clear of is reusing the same published host port (`--publish`). Every
 launch auto-allocates an instance id and prints it at startup; that id is how
 you target the instance afterwards:
 
 ```bash
-images/claude/node/run.sh --port 3000:3000 --detach   # ==> Instance: 1a2b3c4d
-images/claude/rust/run.sh --port 8080:8080 --detach   # ==> Instance: 9f8e7d6c
+images/claude/node/run.sh --publish 3000:3000 --detach   # ==> Instance: 1a2b3c4d
+images/claude/rust/run.sh --publish 8080:8080 --detach   # ==> Instance: 9f8e7d6c
 
 scripts/shell.sh 1a2b3c4d        # enter a specific instance
 scripts/stop.sh  9f8e7d6c        # stop just that one
@@ -127,13 +127,15 @@ dedicated cache volume(s). Options accepted by all of them:
 | Option | Meaning |
 |---|---|
 | `--config-file FILE` | YAML config file. Repeatable; processed in order with other flags — last write wins on scalars, lists accumulate. See `config/examples/sandbox.yaml`. |
-| `--mount H:C[:ro]` | Bind-mount a host directory into the agent (repeatable) |
-| `--port H:C[/proto]` | Expose an agent port to the host (repeatable) |
-| `--host-service G:H[/proto][`\|`label]` | Forward a host service to the agent (repeatable) |
-| `--env KEY=VALUE` | Inject an env var into the agent (repeatable) |
-| `--image IMG` | Override the Docker image (set automatically by language launchers) |
-| `--volume NAME:PATH` | Extra named volume to mount (repeatable) |
-| `--detach` | Run in the background instead of attaching interactively |
+| `--mount H:C[:ro]` / `-m` | Bind-mount a host directory into the agent (repeatable) |
+| `--publish H:C[/proto]` / `-p` | Publish an agent port to the host (repeatable) |
+| `--tunnel G:H[/proto][`\|`label]` / `-t` | Tunnel a host service into the agent (repeatable) |
+| `--env KEY=VALUE` / `-e` | Inject an env var into the agent (repeatable) |
+| `--hosts-entry HOSTNAME:IP` / `-H` | Add a custom /etc/hosts entry in the agent (repeatable) |
+| `--image IMG` / `-i` | Override the Docker image (set automatically by language launchers) |
+| `--volume NAME:PATH` / `-v` | Extra named volume to mount (repeatable) |
+| `--config-file FILE` / `-c` | YAML config file. Repeatable; processed in order with other flags — last write wins on scalars, lists accumulate. See `config/examples/sandbox.yaml`. |
+| `--detach` / `-d` | Run in the background instead of attaching interactively |
 
 The YAML config supports all inline options; use it to share a common setup across runs. Multiple `--config-file` flags are allowed and are processed in order alongside other flags — later occurrences win on scalars, lists accumulate.
 
@@ -175,10 +177,10 @@ container shell and complete the login flow once. It's stored on the
    egress (arbitrary UDP, ICMP/ping) is dropped; HTTP/3 (QUIC over UDP 443) is
    blocked but clients transparently fall back to TCP.
 3. The firewall's role is also host-focused: the agent may reach the **Docker
-   host and private LAN ranges only on the ports you forward** with
-   `--host-service`. Everything else toward the host/LAN (and CGNAT/multicast/
-   reserved ranges) is dropped, and IPv6 is dropped entirely. DNS is resolved by
-   Docker's embedded resolver.
+   host and private LAN ranges only on the ports you tunnel** with `--tunnel`.
+   Everything else toward the host/LAN (and CGNAT/multicast/reserved ranges) is
+   dropped, and IPv6 is dropped entirely. DNS is resolved by Docker's embedded
+   resolver.
 
 So the agent has a working internet connection, but it can't poke at services on
 your machine (databases, dev servers, SSH, etc.) unless you explicitly allow
@@ -195,8 +197,8 @@ curl -s -o /dev/null -w '%{http_code}\n' https://api.anthropic.com/v1/models  # 
 
 All forwarding goes through the gateway.
 
-- **Expose agent ports (host->claude)** - `--port HOSTPORT:CLAUDEPORT[/proto]` (repeatable). Reach a dev server the agent runs at `localhost:HOSTPORT`.
-- **Allow specific host services (claude->host)** - `--host-service GWPORT:HOSTPORT[/proto][|label]` (repeatable). This is the **only** way the container can reach your machine. Anything you don't list here is blocked, so e.g. `--host-service 5432:5432|postgres` lets the agent use your host's Postgres and nothing else.
+- **Publish agent ports (host→agent)** - `--publish HOSTPORT:CLAUDEPORT[/proto]` (repeatable). Reach a dev server the agent runs at `localhost:HOSTPORT`.
+- **Tunnel host services (agent→host)** - `--tunnel GWPORT:HOSTPORT[/proto][|label]` (repeatable). This is the **only** way the container can reach your machine. Anything you don't list here is blocked, so e.g. `--tunnel 5432:5432|postgres` lets the agent use your host's Postgres and nothing else.
 
   Inside the sandbox each service is reachable as `localhost:HOSTPORT`. This is a
   **real listener** on `127.0.0.1` - a `socat` proxy running in the gateway
@@ -248,7 +250,7 @@ would need regenerating on every run to do the same.
   external hosts it reaches. Non-TCP egress (arbitrary UDP, ICMP/ping) is
   dropped; HTTP/3/QUIC falls back to TCP. The Docker host and private LAN (and
   CGNAT/multicast/reserved ranges) are reachable only on the ports you forward
-  with `--host-service`, and IPv6 is dropped.
+  with `--tunnel`, and IPv6 is dropped.
 - The agent container holds **no capabilities** (`--cap-drop ALL`), runs as a
   non-root user with `--security-opt no-new-privileges` on a `--read-only` root
   filesystem, and has **no `NET_ADMIN`** - so it cannot touch the firewall. The

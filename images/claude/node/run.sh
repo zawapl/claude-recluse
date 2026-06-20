@@ -6,7 +6,7 @@
 # Docker with the Node image and a DEDICATED named volume for the npm (~/.npm) cache.
 #
 # Usage (all start.sh options accepted):
-#   images/claude/node/run.sh --mount ~/code/app:/workspace/app --port 3000:3000
+#   images/claude/node/run.sh --mount ~/code/app:/workspace/app --publish 3000:3000
 #
 set -eo pipefail
 

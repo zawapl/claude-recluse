@@ -25,17 +25,17 @@
 #   scripts/start.sh [--config-file FILE] [options]
 #
 # Options (repeatable ones can be given multiple times):
-#   --image IMG                           Claude image to run (default: base image)
-#   --mount  HOST:CONTAINER[:ro]          Bind-mount into the agent. Repeatable.
-#   --port   HOSTPORT:CLAUDEPORT[/proto]  Expose an agent port to the host. Repeatable.
-#   --host-service GWPORT:HOSTPORT[/proto][|label]   Forward a host service. Repeatable.
-#   --volume NAME:PATH                    Named volume to mount (e.g. caches). Repeatable.
-#   --env    KEY=VALUE                    Inject an env var into the agent. Repeatable.
-#   --config-file FILE                    YAML config file providing defaults for any of
+#   -i / --image IMG                      Claude image to run (default: base image)
+#   -m / --mount  HOST:CONTAINER[:ro]     Bind-mount into the agent. Repeatable.
+#   -p / --publish HOSTPORT:CLAUDEPORT[/proto]   Publish an agent port to the host. Repeatable.
+#   -t / --tunnel  GWPORT:HOSTPORT[/proto][|label]  Tunnel a host service into the agent. Repeatable.
+#   -v / --volume NAME:PATH               Named volume to mount (e.g. caches). Repeatable.
+#   -e / --env    KEY=VALUE               Inject an env var into the agent. Repeatable.
+#   -c / --config-file FILE               YAML config file providing defaults for any of
 #                                         the above. Repeatable; later files and inline
 #                                         flags win on scalars, lists accumulate.
-#   --add-host HOSTNAME:IP                Add a custom /etc/hosts entry in the agent. Repeatable.
-#   --detach                              Run in the background instead of attaching; enter
+#   -H / --hosts-entry HOSTNAME:IP        Add a custom /etc/hosts entry in the agent. Repeatable.
+#   -d / --detach                         Run in the background instead of attaching; enter
 #                                         later with scripts/shell.sh, stop with stop.sh.
 #                                         Note: detached containers do NOT auto-restart - the
 #                                         firewall is installed once at launch, so after a
@@ -48,13 +48,13 @@
 #     - KEY=VALUE              # individual env vars (same as --env)
 #   mounts:
 #     - ~/code/app:/workspace/app
-#   ports:
+#   publish:
 #     - 3000:3000
-#   host_services:
+#   tunnels:
 #     - 5432:5432|postgres
 #   volumes:
 #     - my-cache:/home/claude/.cache
-#   add_hosts:
+#   host_entries:
 #     - myserver:192.168.1.100
 #
 # Note: nounset (-u) is intentionally NOT set - macOS ships bash 3.2, where
@@ -129,19 +129,19 @@ load_config_file() {
             case "$key" in
                 image)  [[ -n "$value" ]] && IMAGE="$value" ;;
                 detach) [[ "$value" == "true" || "$value" == "yes" || "$value" == "1" ]] && DETACH=1 ;;
-                env|mounts|ports|host_services|volumes|add_hosts) ;;
+                env|mounts|publish|tunnels|volumes|host_entries) ;;
                 *) die "Unknown config key '$key' in $cfg_file" ;;
             esac
         elif [[ "$line" =~ ^[[:space:]]+-[[:space:]]+(.*) ]]; then
             item="${BASH_REMATCH[1]}"
             [[ -z "$item" ]] && continue
             case "$section" in
-                env)           ENV_SPECS+=("$item") ;;
-                mounts)        MOUNT_SPECS+=("$item") ;;
-                ports)         PORT_SPECS+=("$item") ;;
-                host_services) HOSTSVC_SPECS+=("$item") ;;
-                volumes)       VOLUME_SPECS+=("$item") ;;
-                add_hosts)     ADD_HOST_SPECS+=("$item") ;;
+                env)          ENV_SPECS+=("$item") ;;
+                mounts)       MOUNT_SPECS+=("$item") ;;
+                publish)      PUBLISH_SPECS+=("$item") ;;
+                tunnels)      TUNNEL_SPECS+=("$item") ;;
+                volumes)      VOLUME_SPECS+=("$item") ;;
+                host_entries) HOSTS_ENTRY_SPECS+=("$item") ;;
                 *) die "Unexpected list item under '$section' in $cfg_file" ;;
             esac
         fi
@@ -153,22 +153,22 @@ command -v docker >/dev/null 2>&1 || die "'docker' is required but not installed
 IMAGE="$BASE_IMAGE"
 DETACH=0
 HOSTS_FILE=""
-declare -a ENV_SPECS=() MOUNT_SPECS=() PORT_SPECS=() HOSTSVC_SPECS=() VOLUME_SPECS=() ADD_HOST_SPECS=()
+declare -a ENV_SPECS=() MOUNT_SPECS=() PUBLISH_SPECS=() TUNNEL_SPECS=() VOLUME_SPECS=() HOSTS_ENTRY_SPECS=()
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        --image)         IMAGE="$2"; shift 2 ;;
-        --mount)         MOUNT_SPECS+=("$2"); shift 2 ;;
-        --port)          PORT_SPECS+=("$2"); shift 2 ;;
-        --host-service)  HOSTSVC_SPECS+=("$2"); shift 2 ;;
-        --volume)        VOLUME_SPECS+=("$2"); shift 2 ;;
-        --env)           [[ "$2" == *=* ]] || die "--env requires KEY=VALUE, got: $2"
-                         ENV_SPECS+=("$2"); shift 2 ;;
-        --add-host)      [[ "$2" == *:* ]] || die "--add-host requires HOSTNAME:IP, got: $2"
-                         ADD_HOST_SPECS+=("$2"); shift 2 ;;
-        --config-file)   load_config_file "$2"; shift 2 ;;
-        --detach|-d)     DETACH=1; shift ;;
-        -h|--help)       awk 'NR>1{if(/^[^#]/)exit; print}' "$0"; exit 0 ;;
+        -i|--image)        IMAGE="$2"; shift 2 ;;
+        -m|--mount)        MOUNT_SPECS+=("$2"); shift 2 ;;
+        -p|--publish)      PUBLISH_SPECS+=("$2"); shift 2 ;;
+        -t|--tunnel)       TUNNEL_SPECS+=("$2"); shift 2 ;;
+        -v|--volume)       VOLUME_SPECS+=("$2"); shift 2 ;;
+        -e|--env)          [[ "$2" == *=* ]] || die "--env requires KEY=VALUE, got: $2"
+                           ENV_SPECS+=("$2"); shift 2 ;;
+        -H|--hosts-entry)  [[ "$2" == *:* ]] || die "--hosts-entry requires HOSTNAME:IP, got: $2"
+                           HOSTS_ENTRY_SPECS+=("$2"); shift 2 ;;
+        -c|--config-file)  load_config_file "$2"; shift 2 ;;
+        -d|--detach)       DETACH=1; shift ;;
+        -h|--help)         awk 'NR>1{if(/^[^#]/)exit; print}' "$0"; exit 0 ;;
         *) die "Unknown option: $1" ;;
     esac
 done
@@ -219,7 +219,7 @@ trap 'exit 129' HUP
 # --- Assemble forwarding specs ------------------------------------------------
 declare -a PUBLISH=()        # -p flags on the gateway (host -> claude)
 h2c_join=""                  # HOST_TO_CLAUDE_PORTS (firewall: which inbound ports to allow)
-for spec in "${PORT_SPECS[@]}"; do
+for spec in "${PUBLISH_SPECS[@]}"; do
     proto="${spec##*/}"; [[ "$proto" == "$spec" ]] && proto="tcp"
     pair="${spec%/*}"; hp="${pair%%:*}"; cp="${pair##*:}"
     # The agent listens on CLAUDEPORT inside the (shared) netns, so publish the
@@ -231,7 +231,7 @@ h2c_join="${h2c_join%,}"
 
 c2h_join=""                  # CLAUDE_TO_HOST_PORTS (gateway socat + firewall egress allow)
 c2h_labels=""                # CLAUDE_TO_HOST_LABELS (agent manifest only): HOSTPORT=label
-for spec in "${HOSTSVC_SPECS[@]}"; do
+for spec in "${TUNNEL_SPECS[@]}"; do
     # Optional human label after a '|' (kept out of the gateway-facing string).
     # '#' can't be the separator: it would be stripped as a comment in YAML.
     label=""
@@ -276,10 +276,11 @@ done
 for spec in "${VOLUME_SPECS[@]}"; do MOUNTS+=(-v "$spec"); done
 
 # If custom host entries are specified, generate a hosts file and bind-mount it.
-# --add-host is not supported when sharing another container's network namespace
-# (--network container:...), so we pre-generate the file on the host instead.
+# --hosts-entry entries can't be passed via Docker's --add-host because that flag
+# is rejected when sharing another container's network namespace (--network
+# container:...), so we pre-generate the file on the host instead.
 # The file is cleaned up by teardown().
-if [[ ${#ADD_HOST_SPECS[@]} -gt 0 ]]; then
+if [[ ${#HOSTS_ENTRY_SPECS[@]} -gt 0 ]]; then
     HOSTS_FILE="/tmp/claude-recluse-hosts-${INSTANCE}"
     {
         printf '127.0.0.1\tlocalhost\n'
@@ -288,7 +289,7 @@ if [[ ${#ADD_HOST_SPECS[@]} -gt 0 ]]; then
         printf 'ff00::0\t\tip6-mcastprefix\n'
         printf 'ff02::1\t\tip6-allnodes\n'
         printf 'ff02::2\t\tip6-allrouters\n'
-        for spec in "${ADD_HOST_SPECS[@]}"; do
+        for spec in "${HOSTS_ENTRY_SPECS[@]}"; do
             host="${spec%%:*}"
             ip="${spec#*:}"
             printf '%s\t%s\n' "$ip" "$host"
@@ -322,9 +323,9 @@ docker run -d --name "$GATEWAY_NAME" \
     "$GATEWAY_IMAGE" >/dev/null
 
 # host.docker.internal is resolved via Docker's embedded DNS (Docker Desktop
-# provides it on user-defined networks), so we don't need --add-host or to copy
-# the gateway's /etc/hosts into the netns-sharing containers - bind-mounting that
-# file fails on Docker Desktop/WSL2 anyway (the HostsPath lives in the VM).
+# provides it on user-defined networks), so we don't need to copy the gateway's
+# /etc/hosts into the netns-sharing containers - bind-mounting that file fails
+# on Docker Desktop/WSL2 anyway (the HostsPath lives in the VM).
 
 # --- Install the firewall in the gateway netns; this container then exits ------
 log "Installing firewall"

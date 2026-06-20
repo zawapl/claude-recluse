@@ -7,7 +7,7 @@
 # (~/.cargo/registry) cache.
 #
 # Usage (all start.sh options accepted):
-#   images/claude/rust/run.sh --mount ~/code/my-crate:/workspace/crate --port 8080:8080
+#   images/claude/rust/run.sh --mount ~/code/my-crate:/workspace/crate --publish 8080:8080
 #
 set -eo pipefail
 

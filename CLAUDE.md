@@ -23,7 +23,7 @@ base/gateway via `build.sh` if they are missing on first launch.
 Each language has its own launcher that wraps `scripts/start.sh`:
 
 ```bash
-images/claude/java/run.sh  --mount ~/code/app:/workspace/app --port 8080:8080
+images/claude/java/run.sh  --mount ~/code/app:/workspace/app --publish 8080:8080
 images/claude/rust/run.sh  --config-file ./config/examples/sandbox.yaml
 images/claude/node/run.sh  --env DATABASE_URL=jdbc:postgresql://localhost:5432/app
 ```
@@ -61,14 +61,14 @@ gateway container (owns the netns; unprivileged: non-root, cap-drop ALL, read-on
     ├─ firewall-init (one-shot: joins the netns with NET_ADMIN+NET_RAW, sets iptables, exits)
     └─ claude agent (--network container:gateway; unprivileged, NO NET_ADMIN, read-only)
            → public internet (TCP-only egress, via Docker's host-side NAT)
-           → host ports (only those forwarded via --host-service)
+           → host ports (only those tunnelled via --tunnel)
 ```
 
 All three roles of one instance run on a single user-defined bridge; the agent and `firewall-init` join the **gateway's network namespace** with `--network container:<gateway>`. There is no separate "internal" network and no in-container routing — every packet the agent sends originates in the gateway's netns and is filtered by the iptables rules installed there. A user-defined bridge (not the default one) is required so Docker's embedded DNS (`127.0.0.11`) is available.
 
 ### Parallel instances
 
-Multiple sandboxes can run at once. Each launch is an **instance** identified by a short id that `start.sh` auto-allocates (from bash's `$RANDOM`) and prints at startup — there is no flag to set it. The gateway, firewall-init, agent and bridge are all named `*-<id>` (`claude-recluse-gateway-<id>`, `claude-recluse-agent-<id>`, `claude-recluse-net-<id>`, …) and the containers + network carry Docker labels (`claude.recluse.instance=<id>`, `claude.recluse.role=gateway|firewall-init|agent`). Each instance gets its **own bridge**, so instances are isolated at L2 as well as by their separate netns/iptables. The only thing shared across instances is the set of named volumes (auth/sessions in `claude-recluse-config`, per-language caches) — so concurrent agents see the same auth and caches. Host port publications (`--port`) still clash if two instances pick the same host port; that's the one collision the user must avoid. `stop.sh`/`shell.sh` take a single positional instance id; they discover running instances via the labels and default to the sole running one, requiring the id only when several are running. `stop.sh --all` uses the same labels to sweep every instance regardless of run state, so it also reaps orphans — a gateway + bridge whose `start.sh` was killed before its EXIT-trap teardown could run (e.g. SIGKILL or a host/Docker restart).
+Multiple sandboxes can run at once. Each launch is an **instance** identified by a short id that `start.sh` auto-allocates (from bash's `$RANDOM`) and prints at startup — there is no flag to set it. The gateway, firewall-init, agent and bridge are all named `*-<id>` (`claude-recluse-gateway-<id>`, `claude-recluse-agent-<id>`, `claude-recluse-net-<id>`, …) and the containers + network carry Docker labels (`claude.recluse.instance=<id>`, `claude.recluse.role=gateway|firewall-init|agent`). Each instance gets its **own bridge**, so instances are isolated at L2 as well as by their separate netns/iptables. The only thing shared across instances is the set of named volumes (auth/sessions in `claude-recluse-config`, per-language caches) — so concurrent agents see the same auth and caches. Host port publications (`--publish`) still clash if two instances pick the same host port; that's the one collision the user must avoid. `stop.sh`/`shell.sh` take a single positional instance id; they discover running instances via the labels and default to the sole running one, requiring the id only when several are running. `stop.sh --all` uses the same labels to sweep every instance regardless of run state, so it also reaps orphans — a gateway + bridge whose `start.sh` was killed before its EXIT-trap teardown could run (e.g. SIGKILL or a host/Docker restart).
 
 Privilege model: only the short-lived `firewall-init` ever holds `NET_ADMIN`, and it exits before the agent starts, so the firewall is immutable from inside the running sandbox. The gateway and agent both run non-root, `--cap-drop ALL`, `--security-opt no-new-privileges`, and `--read-only` root filesystems.
 
@@ -100,7 +100,7 @@ There is no `scripts/_lib.sh`: each script (`start.sh`, `stop.sh`, `shell.sh`, `
 
 ### Config file format (`config/examples/sandbox.yaml`)
 
-`--config-file` is repeatable. All flags and config files are processed in the order they appear on the command line: for scalar keys (`image`, `detach`) the last occurrence wins; for list keys (`env`, `mounts`, `ports`, `host_services`, `volumes`, `add_hosts`) items accumulate in order.
+`--config-file` is repeatable. All flags and config files are processed in the order they appear on the command line: for scalar keys (`image`, `detach`) the last occurrence wins; for list keys (`env`, `mounts`, `publish`, `tunnels`, `volumes`, `host_entries`) items accumulate in order.
 
 ```yaml
 image: claude-recluse-node:latest   # Docker image (set automatically by language launchers)
@@ -109,13 +109,13 @@ env:                                 # individual env vars (same as --env KEY=VA
   - DATABASE_URL=jdbc:postgresql://localhost:5432/app
 mounts:
   - ~/code/my-app:/workspace/my-app  # HOST:CONTAINER[:ro]
-ports:
+publish:
   - 3000:3000                        # HOSTPORT:CLAUDEPORT[/proto]
-host_services:
+tunnels:
   - 5432:5432|postgres               # GWPORT:HOSTPORT[/proto][|label]
 volumes:
   - my-cache:/home/claude/.cache     # NAME:CONTAINER_PATH
-add_hosts:
+host_entries:
   - myserver:192.168.1.100           # HOSTNAME:IP (custom /etc/hosts entries)
 ```
 
