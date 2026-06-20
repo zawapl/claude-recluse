@@ -15,9 +15,19 @@ FROM ${BASE_IMAGE}
 
 ARG RUST_VERSION=stable
 
+# Install system dependencies needed for common crates.
+USER root
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        pkg-config \
+        libasound2-dev \
+        libudev-dev \
+        libwayland-dev \
+        libxkbcommon-dev \
+        mesa-vulkan-drivers \
+    && rm -rf /var/lib/apt/lists/*
+
 # Install rustup + toolchain into /usr/local (needs root; left root-owned and
 # only read at runtime).
-USER root
 ENV RUSTUP_HOME=/usr/local/rustup \
     CARGO_HOME=/usr/local/cargo \
     PATH=/usr/local/cargo/bin:${PATH}
@@ -25,10 +35,12 @@ RUN curl --proto '=https' --tlsv1.2 -fsSL https://sh.rustup.rs \
         | sh -s -- -y --no-modify-path --profile minimal --default-toolchain "${RUST_VERSION}" \
     && rustup component add clippy rustfmt
 
-# At runtime, cargo writes its caches under a writable $HOME; the registry cache
-# there is backed by a named volume. The toolchain/shims stay in /usr/local.
-ENV CARGO_HOME=/home/claude/.cargo
-RUN mkdir -p /home/claude/.cargo/registry \
+# At runtime, cargo writes its caches under a writable $HOME; the entire
+# .cargo dir is backed by a named volume. The toolchain/shims stay in /usr/local.
+ENV CARGO_HOME=/home/claude/.cargo \
+    WGPU_BACKEND=vulkan \
+    MESA_GL_VERSION_OVERRIDE=4.3
+RUN mkdir -p /home/claude/.cargo \
     && chown -R claude:claude /home/claude/.cargo
 
 WORKDIR /workspace

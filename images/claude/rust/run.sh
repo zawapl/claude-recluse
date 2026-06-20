@@ -35,5 +35,5 @@ fi
 
 exec "$ROOT/scripts/start.sh" \
     --image "$RUST_IMAGE" \
-    --volume "claude-recluse-rust-cargo:/home/claude/.cargo/registry" \
+    --volume "claude-recluse-rust-cargo:/home/claude/.cargo" \
     "$@"

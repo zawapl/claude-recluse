@@ -25,6 +25,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         openssh-client \
         iproute2 iputils-ping dnsutils \
         less ripgrep jq bash build-essential \
+        python3 \
     && rm -rf /var/lib/apt/lists/*
 
 # Claude Code CLI (npm delivery; Node 18+ required).
