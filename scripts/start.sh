@@ -22,23 +22,37 @@
 # and is how scripts/stop.sh and scripts/shell.sh target this instance.
 #
 # Usage:
-#   scripts/start.sh --image IMG [options]
+#   scripts/start.sh [--config-file FILE] [options]
 #
 # Options (repeatable ones can be given multiple times):
-#   --image IMG               Claude image to run (default: base image)
-#   --mounts FILE             File of "HOST:CONTAINER[:ro]" lines to bind-mount
-#   --mount  HOST:CONTAINER[:ro]   Single bind mount (inline)
-#   --ports  FILE             File of "HOSTPORT:CLAUDEPORT[/proto]" (expose agent ports)
-#   --port   HOSTPORT:CLAUDEPORT[/proto]   Single exposed port (inline)
-#   --host-services FILE      File of "GWPORT:HOSTPORT[/proto][|label]" (agent -> host services)
-#   --host-service GWPORT:HOSTPORT[/proto][|label]   Single host service (inline)
-#   --volume NAME:PATH        Named volume to mount (e.g. caches). Repeatable.
-#   --env    FILE             App env file passed to the container (--env-file)
-#   --detach                  Run in the background instead of attaching; enter
-#                             later with scripts/shell.sh, stop with stop.sh.
-#                             Note: detached containers do NOT auto-restart - the
-#                             firewall is installed once at launch, so after a
-#                             host/Docker restart you must re-run this launcher.
+#   --image IMG                           Claude image to run (default: base image)
+#   --mount  HOST:CONTAINER[:ro]          Bind-mount into the agent. Repeatable.
+#   --port   HOSTPORT:CLAUDEPORT[/proto]  Expose an agent port to the host. Repeatable.
+#   --host-service GWPORT:HOSTPORT[/proto][|label]   Forward a host service. Repeatable.
+#   --volume NAME:PATH                    Named volume to mount (e.g. caches). Repeatable.
+#   --env    KEY=VALUE                    Inject an env var into the agent. Repeatable.
+#   --config-file FILE                    YAML config file providing defaults for any of
+#                                         the above. Repeatable; later files and inline
+#                                         flags win on scalars, lists accumulate.
+#   --detach                              Run in the background instead of attaching; enter
+#                                         later with scripts/shell.sh, stop with stop.sh.
+#                                         Note: detached containers do NOT auto-restart - the
+#                                         firewall is installed once at launch, so after a
+#                                         host/Docker restart you must re-run this launcher.
+#
+# Config file format (YAML, see config/examples/sandbox.yaml):
+#   image: my-image
+#   detach: true
+#   env:
+#     - KEY=VALUE              # individual env vars (same as --env)
+#   mounts:
+#     - ~/code/app:/workspace/app
+#   ports:
+#     - 3000:3000
+#   host_services:
+#     - 5432:5432|postgres
+#   volumes:
+#     - my-cache:/home/claude/.cache
 #
 # Note: nounset (-u) is intentionally NOT set - macOS ships bash 3.2, where
 # expanding an empty array under `set -u` aborts the script.
@@ -98,32 +112,56 @@ ensure_image() {
     esac
 }
 
-# Echo non-comment, non-blank, trimmed lines of a file (if it exists).
-read_list() {
-    local f="$1"; [[ -f "$f" ]] || return 0
-    sed 's/#.*//' "$f" | sed 's/[[:space:]]\+$//; s/^[[:space:]]\+//' | grep -v '^$' || true
+load_config_file() {
+    local cfg_file="$1" section="" key="" value="" item=""
+    [[ -f "$cfg_file" ]] || die "Config file not found: $cfg_file"
+    while IFS= read -r line; do
+        line="${line%$'\r'}"    # strip Windows CR
+        line="${line%%#*}"      # strip inline comments
+        line="${line%"${line##*[! ]}"}"  # rtrim
+        [[ -z "$line" ]] && continue
+
+        if [[ "$line" =~ ^([a-z_]+):[[:space:]]*(.*) ]]; then
+            key="${BASH_REMATCH[1]}" value="${BASH_REMATCH[2]}" section="$key"
+            case "$key" in
+                image)  [[ -n "$value" ]] && IMAGE="$value" ;;
+                detach) [[ "$value" == "true" || "$value" == "yes" || "$value" == "1" ]] && DETACH=1 ;;
+                env|mounts|ports|host_services|volumes) ;;
+                *) die "Unknown config key '$key' in $cfg_file" ;;
+            esac
+        elif [[ "$line" =~ ^[[:space:]]+-[[:space:]]+(.*) ]]; then
+            item="${BASH_REMATCH[1]}"
+            [[ -z "$item" ]] && continue
+            case "$section" in
+                env)           ENV_SPECS+=("$item") ;;
+                mounts)        MOUNT_SPECS+=("$item") ;;
+                ports)         PORT_SPECS+=("$item") ;;
+                host_services) HOSTSVC_SPECS+=("$item") ;;
+                volumes)       VOLUME_SPECS+=("$item") ;;
+                *) die "Unexpected list item under '$section' in $cfg_file" ;;
+            esac
+        fi
+    done < "$cfg_file"
 }
 
 command -v docker >/dev/null 2>&1 || die "'docker' is required but not installed."
 
 IMAGE="$BASE_IMAGE"
 DETACH=0
-ENV_FILE=""
-declare -a MOUNT_SPECS=() PORT_SPECS=() HOSTSVC_SPECS=() VOLUME_SPECS=()
+declare -a ENV_SPECS=() MOUNT_SPECS=() PORT_SPECS=() HOSTSVC_SPECS=() VOLUME_SPECS=()
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --image)         IMAGE="$2"; shift 2 ;;
-        --mounts)        while IFS= read -r l; do MOUNT_SPECS+=("$l"); done < <(read_list "$2"); shift 2 ;;
         --mount)         MOUNT_SPECS+=("$2"); shift 2 ;;
-        --ports)         while IFS= read -r l; do PORT_SPECS+=("$l"); done < <(read_list "$2"); shift 2 ;;
         --port)          PORT_SPECS+=("$2"); shift 2 ;;
-        --host-services) while IFS= read -r l; do HOSTSVC_SPECS+=("$l"); done < <(read_list "$2"); shift 2 ;;
         --host-service)  HOSTSVC_SPECS+=("$2"); shift 2 ;;
         --volume)        VOLUME_SPECS+=("$2"); shift 2 ;;
-        --env)           ENV_FILE="$2"; shift 2 ;;
+        --env)           [[ "$2" == *=* ]] || die "--env requires KEY=VALUE, got: $2"
+                         ENV_SPECS+=("$2"); shift 2 ;;
+        --config-file)   load_config_file "$2"; shift 2 ;;
         --detach|-d)     DETACH=1; shift ;;
-        -h|--help)       sed -n '2,41p' "$0"; exit 0 ;;
+        -h|--help)       awk 'NR>1{if(/^[^#]/)exit; print}' "$0"; exit 0 ;;
         *) die "Unknown option: $1" ;;
     esac
 done
@@ -137,10 +175,6 @@ FWINIT_NAME="${FWINIT_PREFIX}-${INSTANCE}"
 CLAUDE_NAME="${CLAUDE_PREFIX}-${INSTANCE}"
 NET_NAME="${NET_PREFIX}-${INSTANCE}"
 log "Instance: $INSTANCE  (stop: scripts/stop.sh $INSTANCE)"
-
-[[ -n "$ENV_FILE" && ! -f "$ENV_FILE" ]] && die "env file not found: $ENV_FILE"
-# Pass docker an absolute, Windows-friendly path under Git Bash/MSYS.
-[[ -n "$ENV_FILE" ]] && ENV_FILE="$(to_docker_path "$(cd "$(dirname "$ENV_FILE")" && pwd)/$(basename "$ENV_FILE")")"
 
 ensure_image "$GATEWAY_IMAGE"
 ensure_image "$IMAGE"
@@ -168,6 +202,7 @@ teardown() {
     docker rm -f "$CLAUDE_NAME" "$GATEWAY_NAME" >/dev/null 2>&1 || true
     docker network rm "$NET_NAME" >/dev/null 2>&1 || true
 }
+
 trap teardown EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
@@ -190,7 +225,7 @@ c2h_join=""                  # CLAUDE_TO_HOST_PORTS (gateway socat + firewall eg
 c2h_labels=""                # CLAUDE_TO_HOST_LABELS (agent manifest only): HOSTPORT=label
 for spec in "${HOSTSVC_SPECS[@]}"; do
     # Optional human label after a '|' (kept out of the gateway-facing string).
-    # '#' can't be the separator: read_list strips it as a comment in files.
+    # '#' can't be the separator: it would be stripped as a comment in YAML.
     label=""
     [[ "$spec" == *"|"* ]] && { label="${spec##*|}"; spec="${spec%%|*}"; }
     spec="$(echo "$spec" | xargs)"; label="$(echo "$label" | xargs)"
@@ -231,6 +266,9 @@ for spec in "${MOUNT_SPECS[@]}"; do
     MOUNTS+=(-v "${host}:${rest}")
 done
 for spec in "${VOLUME_SPECS[@]}"; do MOUNTS+=(-v "$spec"); done
+
+declare -a ENV_ARGS=()
+for spec in "${ENV_SPECS[@]}"; do ENV_ARGS+=(-e "$spec"); done
 
 # --- Start the gateway: unprivileged owner of the shared network namespace ----
 log "Starting gateway"
@@ -284,14 +322,14 @@ declare -a CLAUDE_ARGS=(
     --cap-drop ALL
     --security-opt no-new-privileges:true
     --read-only
-    --tmpfs /tmp:rw,nosuid,size=512m,mode=1777
-    --tmpfs /run:rw,nosuid,size=64m,mode=1777
-    --tmpfs /etc/claude-recluse:rw,nosuid,size=1m,mode=1777
+    --tmpfs "/tmp:rw,nosuid,size=512m,mode=1777"
+    --tmpfs "/run:rw,nosuid,size=64m,mode=1777"
+    --tmpfs "/etc/claude-recluse:rw,nosuid,size=1m,mode=1777"
     # Writable $HOME on the read-only rootfs. Persistent state and caches are
     # layered on top as named volumes (.claude, .m2, .npm, .cargo/registry, ...);
     # everything else in HOME is scratch and was already ephemeral (--rm).
-    --tmpfs /home/claude:rw,nosuid,size=512m,mode=1777
-    ${ENV_FILE:+--env-file "$ENV_FILE"}
+    --tmpfs "/home/claude:rw,nosuid,size=512m,mode=1777"
+    "${ENV_ARGS[@]}"
     "${MOUNTS[@]}"
     -v claude-recluse-config:/home/claude/.claude
     -e "CLAUDE_TO_HOST_PORTS=$c2h_join"

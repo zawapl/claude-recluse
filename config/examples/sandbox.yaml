@@ -1,0 +1,41 @@
+# Example config file for claude-recluse.
+# Pass with: scripts/start.sh --config-file config/examples/sandbox.yaml
+# (or via a language launcher: images/claude/node/run.sh --config-file sandbox.yaml)
+#
+# All keys are optional. Inline flags take priority over values here.
+# Lists (mounts, ports, host_services, volumes) are unioned: config items first,
+# then any inline flags appended on top.
+
+# Docker image to run. Language launchers set this automatically.
+# image: claude-recluse-node:latest
+
+# Run detached instead of attaching interactively (default: false).
+# detach: false
+
+# Env vars for the agent (same as repeating --env KEY=VALUE inline).
+# (Do NOT put ANTHROPIC_API_KEY here — auth is done interactively and persisted
+#  on the claude-recluse-config volume.)
+# env:
+#   - DATABASE_URL=jdbc:postgresql://localhost:5432/app
+#   - AWS_REGION=eu-central-1
+
+# Directories to bind-mount into the agent: HOST:CONTAINER[:ro]
+# (~ expands to $HOME; relative paths resolve against the current directory)
+# mounts:
+#   - ~/code/my-app:/workspace/my-app
+#   - ~/datasets:/workspace/data:ro
+
+# Ports to expose from the agent to your host: HOSTPORT:CLAUDEPORT[/proto]
+# ports:
+#   - 3000:3000
+#   - 8080:8080/tcp
+
+# Host services the agent can reach (claude -> host): GWPORT:HOSTPORT[/proto][|label]
+# Inside the sandbox these appear as localhost:GWPORT listeners.
+# host_services:
+#   - 5432:5432|postgres
+#   - 6379:6379|redis
+
+# Extra named volumes to mount: NAME:CONTAINER_PATH
+# volumes:
+#   - my-cache:/home/claude/.cache

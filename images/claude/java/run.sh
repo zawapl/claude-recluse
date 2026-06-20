@@ -7,7 +7,7 @@
 # Gradle (~/.gradle) caches.
 #
 # Usage (all start.sh options accepted):
-#   images/claude/java/run.sh --mounts ./mounts.txt --ports ./ports.txt --env ./app.env
+#   images/claude/java/run.sh --config-file ./config/examples/sandbox.yaml
 #   images/claude/java/run.sh --mount ~/code/app:/workspace/app --port 8080:8080
 #
 set -eo pipefail

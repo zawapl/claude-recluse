@@ -1,7 +1,0 @@
-# Host services the agent may reach (claude -> host), forwarded through the
-# gateway. Inside the sandbox, reach them via  localhost:HOSTPORT  - each TCP
-# service gets a real listener on 127.0.0.1 (visible in `ss -tlnp`) and is
-# recorded in /etc/claude-recluse/host-services.
-# Format:  GWPORT:HOSTPORT[/proto][|label]   (label is shown in the manifest)
-# Pass this file with:  --host-services <file>
-# 5432:5432|postgres     # reach Postgres on your host as localhost:5432

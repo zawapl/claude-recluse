@@ -24,8 +24,8 @@ Each language has its own launcher that wraps `scripts/start.sh`:
 
 ```bash
 images/claude/java/run.sh  --mount ~/code/app:/workspace/app --port 8080:8080
-images/claude/rust/run.sh  --mounts ./config/examples/mounts.txt
-images/claude/node/run.sh  --env ./config/examples/app.env
+images/claude/rust/run.sh  --config-file ./config/examples/sandbox.yaml
+images/claude/node/run.sh  --env DATABASE_URL=jdbc:postgresql://localhost:5432/app
 ```
 
 Inside the container shell, run `claude` to authenticate (once; persists on a volume).
@@ -61,7 +61,7 @@ gateway container (owns the netns; unprivileged: non-root, cap-drop ALL, read-on
     ├─ firewall-init (one-shot: joins the netns with NET_ADMIN+NET_RAW, sets iptables, exits)
     └─ claude agent (--network container:gateway; unprivileged, NO NET_ADMIN, read-only)
            → public internet (TCP-only egress, via Docker's host-side NAT)
-           → host ports (only those forwarded via --host-services)
+           → host ports (only those forwarded via --host-service)
 ```
 
 All three roles of one instance run on a single user-defined bridge; the agent and `firewall-init` join the **gateway's network namespace** with `--network container:<gateway>`. There is no separate "internal" network and no in-container routing — every packet the agent sends originates in the gateway's netns and is filtered by the iptables rules installed there. A user-defined bridge (not the default one) is required so Docker's embedded DNS (`127.0.0.11`) is available.
@@ -91,23 +91,33 @@ Language images (`images/claude/java|rust|node/`) are `FROM claude-recluse:lates
 
 ### Scripts are standalone (no shared library)
 
-There is no `scripts/_lib.sh`: each script (`start.sh`, `stop.sh`, `shell.sh`, `build.sh`) is **self-contained** and inlines only the helpers it needs, just like the language `run.sh` launchers. The shared conventions they each redeclare are: the core image names (`GATEWAY_IMAGE`, `BASE_IMAGE`), the per-instance name *prefixes* and label keys (`claude.recluse.instance`/`role`, overridable via env), and the `log`/`die`/`to_docker_path` helpers; all set `MSYS_NO_PATHCONV=1` for Git Bash/Windows compatibility. `start.sh` keeps only the helpers it calls more than once as functions — `ensure_image` (shells out to `scripts/build.sh` for the gateway/base images), `read_list` (parses config files, stripping comments/blanks), plus `log`/`die`/`to_docker_path` — and inlines its single-use steps directly (allocating the instance id and deriving the `GATEWAY_NAME`/`FWINIT_NAME`/`CLAUDE_NAME`/`NET_NAME` globals, and creating the bridge network); `stop.sh`/`shell.sh` likewise inline their own instance-resolution (the requested id, or the sole running one discovered via the labels). Since these conventions are duplicated, a change to a prefix/label/image-name default must be applied across all the scripts that use it.
+There is no `scripts/_lib.sh`: each script (`start.sh`, `stop.sh`, `shell.sh`, `build.sh`) is **self-contained** and inlines only the helpers it needs, just like the language `run.sh` launchers. The shared conventions they each redeclare are: the core image names (`GATEWAY_IMAGE`, `BASE_IMAGE`), the per-instance name *prefixes* and label keys (`claude.recluse.instance`/`role`, overridable via env), and the `log`/`die`/`to_docker_path` helpers; all set `MSYS_NO_PATHCONV=1` for Git Bash/Windows compatibility. `start.sh` keeps only the helpers it calls more than once as functions — `ensure_image` (shells out to `scripts/build.sh` for the gateway/base images), `load_config_file` (parses a YAML config file into the current argument state), plus `log`/`die`/`to_docker_path` — and inlines its single-use steps directly (allocating the instance id and deriving the `GATEWAY_NAME`/`FWINIT_NAME`/`CLAUDE_NAME`/`NET_NAME` globals, and creating the bridge network); `stop.sh`/`shell.sh` likewise inline their own instance-resolution (the requested id, or the sole running one discovered via the labels). Since these conventions are duplicated, a change to a prefix/label/image-name default must be applied across all the scripts that use it.
 
 ### Persistence (named volumes)
 
 - `claude-recluse-config` → `/home/claude/.claude` — auth, sessions, settings; shared across all language sandboxes
 - `claude-recluse-java-m2`, `claude-recluse-java-gradle`, `claude-recluse-rust-cargo`, `claude-recluse-node-npm` — per-language build caches
 
-### Config file formats (`config/examples/`)
+### Config file format (`config/examples/sandbox.yaml`)
 
-| File | Format | File flag | Inline flag |
-|---|---|---|---|
-| `mounts.txt` | `HOST:CONTAINER[:ro]` | `--mounts` | `--mount` |
-| `ports.txt` | `HOSTPORT:CLAUDEPORT[/proto]` | `--ports` | `--port` |
-| `host-services.txt` | `GWPORT:HOSTPORT[/proto][\|label]` | `--host-services` | `--host-service` |
-| `app.env` | `KEY=VALUE` (standard env file) | `--env` | — |
+`--config-file` is repeatable. All flags and config files are processed in the order they appear on the command line: for scalar keys (`image`, `detach`) the last occurrence wins; for list keys (`env`, `mounts`, `ports`, `host_services`, `volumes`) items accumulate in order.
 
-Lines starting with `#` and blank lines are ignored. `~` expands; relative paths resolve against CWD. The inline flags are repeatable and can be combined with their file counterparts.
+```yaml
+image: claude-recluse-node:latest   # Docker image (set automatically by language launchers)
+detach: false                        # run detached instead of interactive
+env:                                 # individual env vars (same as --env KEY=VALUE inline)
+  - DATABASE_URL=jdbc:postgresql://localhost:5432/app
+mounts:
+  - ~/code/my-app:/workspace/my-app  # HOST:CONTAINER[:ro]
+ports:
+  - 3000:3000                        # HOSTPORT:CLAUDEPORT[/proto]
+host_services:
+  - 5432:5432|postgres               # GWPORT:HOSTPORT[/proto][|label]
+volumes:
+  - my-cache:/home/claude/.cache     # NAME:CONTAINER_PATH
+```
+
+`~` expands to `$HOME`; relative paths resolve against the current directory. Lines starting with `#` and blank lines are ignored. Do not put `ANTHROPIC_API_KEY` in `env` — auth is done interactively and persists on the `claude-recluse-config` volume.
 
 ## Adding a new language image
 

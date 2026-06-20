@@ -1,5 +1,0 @@
-# Ports to EXPOSE from the agent to your host (host -> claude), forwarded
-# through the gateway. Format:  HOSTPORT:CLAUDEPORT[/proto]
-# Pass this file with:  --ports <file>
-# 3000:3000
-# 8080:8080/tcp

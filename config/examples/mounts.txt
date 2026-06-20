@@ -1,6 +1,0 @@
-# Directories bind-mounted into the Claude container.
-# Format:  HOST:CONTAINER[:ro]   (~ expands to home; relative paths resolve
-# against your current directory). Pass this file with:  --mounts <file>
-./workspace:/workspace
-# ~/code/my-app:/workspace/my-app
-# ~/datasets:/workspace/data:ro
