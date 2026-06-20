@@ -18,7 +18,7 @@ CLAUDE_TO_HOST_LABELS="${CLAUDE_TO_HOST_LABELS:-}"
 # --- Record forwarded host services in a manifest (tmpfs) ---
 # socat listeners for these run in the gateway (same netns), so they also show
 # up in `ss -tlnp` here. The manifest is for agents that read context.
-MANIFEST_DIR=/etc/claude-sandbox
+MANIFEST_DIR=/etc/claude-recluse
 MANIFEST="${MANIFEST_DIR}/host-services"
 if [[ -n "${CLAUDE_TO_HOST_PORTS}" ]] && mkdir -p "${MANIFEST_DIR}" 2>/dev/null; then
     {
@@ -46,14 +46,14 @@ if [[ -n "${CLAUDE_TO_HOST_PORTS}" ]] && mkdir -p "${MANIFEST_DIR}" 2>/dev/null;
         printf 'localhost:%-7s -> host:%-7s %-4s %s\n' \
             "${hostport}" "${hostport}" "${proto}" "${label}" >> "${MANIFEST}"
     done
-    export CLAUDE_SANDBOX_HOST_SERVICES="${MANIFEST}"
+    export CLAUDE_RECLUSE_HOST_SERVICES="${MANIFEST}"
 fi
 
 # --- Export the container environment to login shells ---
 # `bash -l` (interactive shell, `docker exec` shells) can reset PATH via
 # /etc/profile; snapshot the container env into a tmpfs file that the baked
 # /etc/profile.d/10-container-env.sh loader sources, so all shells match.
-ENV_DIR=/run/claude-sandbox
+ENV_DIR=/run/claude-recluse
 ENV_DUMP="${ENV_DIR}/env.sh"
 if mkdir -p "${ENV_DIR}" 2>/dev/null; then
     {

@@ -3,14 +3,14 @@
 # Rust-flavored Claude image (example). Adds the Rust toolchain on top of the
 # base; the agent runtime, persistence, and gateway routing are inherited.
 #
-# Built as: claude-sandbox-rust:latest   (FROM claude-sandbox:latest)
+# Built as: claude-recluse-rust:latest   (FROM claude-recluse:latest)
 #
 # The cargo registry cache (/home/claude/.cargo/registry) is backed by its own
 # named volume at runtime, separate from the Claude session/auth volume. The
 # rustup toolchains and cargo shims live in /usr/local (read-only at runtime),
 # kept OUT of /home/claude so the agent's writable tmpfs $HOME does not shadow
 # them (the agent runs on a read-only root filesystem).
-ARG BASE_IMAGE=claude-sandbox:latest
+ARG BASE_IMAGE=claude-recluse:latest
 FROM ${BASE_IMAGE}
 
 ARG RUST_VERSION=stable

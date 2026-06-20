@@ -14,12 +14,12 @@ export MSYS_NO_PATHCONV=1
 export MSYS2_ARG_CONV_EXCL='*'
 
 # Per-instance name prefixes + labels.
-GATEWAY_PREFIX="${GATEWAY_PREFIX:-claude-gateway}"
-FWINIT_PREFIX="${FWINIT_PREFIX:-claude-firewall-init}"
-CLAUDE_PREFIX="${CLAUDE_PREFIX:-claude-agent}"
-NET_PREFIX="${NET_PREFIX:-claude-net}"
-LABEL_INSTANCE="claude.sandbox.instance"
-LABEL_ROLE="claude.sandbox.role"
+GATEWAY_PREFIX="${GATEWAY_PREFIX:-claude-recluse-gateway}"
+FWINIT_PREFIX="${FWINIT_PREFIX:-claude-recluse-firewall-init}"
+CLAUDE_PREFIX="${CLAUDE_PREFIX:-claude-recluse-agent}"
+NET_PREFIX="${NET_PREFIX:-claude-recluse-net}"
+LABEL_INSTANCE="claude.recluse.instance"
+LABEL_ROLE="claude.recluse.role"
 
 log() { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31m[error]\033[0m %s\n' "$*" >&2; exit 1; }

@@ -18,8 +18,8 @@ export MSYS2_ARG_CONV_EXCL='*'
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$HERE"; while [[ "$ROOT" != "/" && ! -f "$ROOT/scripts/build.sh" ]]; do ROOT="$(dirname "$ROOT")"; done
 
-BASE_IMAGE="${BASE_IMAGE:-claude-sandbox:latest}"
-NODE_IMAGE="${NODE_IMAGE:-claude-sandbox-$(basename "$HERE"):latest}"
+BASE_IMAGE="${BASE_IMAGE:-claude-recluse:latest}"
+NODE_IMAGE="${NODE_IMAGE:-claude-recluse-$(basename "$HERE"):latest}"
 
 # Build the Node image if it isn't present yet. scripts/build.sh ensures the
 # gateway + base images exist first (it skips any already built), so the
@@ -34,5 +34,5 @@ fi
 
 exec "$ROOT/scripts/start.sh" \
     --image "$NODE_IMAGE" \
-    --volume "claude-node-npm:/home/claude/.npm" \
+    --volume "claude-recluse-node-npm:/home/claude/.npm" \
     "$@"

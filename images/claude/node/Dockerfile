@@ -4,11 +4,11 @@
 # (it's what the Claude Code CLI runs on), so this variant just adds the wider
 # JS toolchain: pnpm and yarn via corepack, plus a global TypeScript.
 #
-# Built as: claude-sandbox-node:latest   (FROM claude-sandbox:latest)
+# Built as: claude-recluse-node:latest   (FROM claude-recluse:latest)
 #
 # The npm cache (/home/claude/.npm) is backed by its own named volume at
 # runtime, separate from the Claude session/auth volume.
-ARG BASE_IMAGE=claude-sandbox:latest
+ARG BASE_IMAGE=claude-recluse:latest
 FROM ${BASE_IMAGE}
 
 USER root

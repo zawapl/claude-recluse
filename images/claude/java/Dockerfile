@@ -4,12 +4,12 @@
 # only the Java toolchain; the agent runtime, persistence, and the
 # gateway-routing entrypoint are all inherited.
 #
-# Built as: claude-sandbox-java:latest   (FROM claude-sandbox:latest)
+# Built as: claude-recluse-java:latest   (FROM claude-recluse:latest)
 #
 # Maven/Gradle caches are written to /home/claude/.m2 and /home/claude/.gradle,
 # which the launcher backs with their OWN named volumes (separate from the
 # Claude session/auth volume).
-ARG BASE_IMAGE=claude-sandbox:latest
+ARG BASE_IMAGE=claude-recluse:latest
 FROM ${BASE_IMAGE}
 
 ARG JAVA_VERSION=21

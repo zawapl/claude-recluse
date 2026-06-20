@@ -20,8 +20,8 @@ export MSYS2_ARG_CONV_EXCL='*'
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$HERE"; while [[ "$ROOT" != "/" && ! -f "$ROOT/scripts/build.sh" ]]; do ROOT="$(dirname "$ROOT")"; done
 
-BASE_IMAGE="${BASE_IMAGE:-claude-sandbox:latest}"
-JAVA_IMAGE="${JAVA_IMAGE:-claude-sandbox-$(basename "$HERE"):latest}"
+BASE_IMAGE="${BASE_IMAGE:-claude-recluse:latest}"
+JAVA_IMAGE="${JAVA_IMAGE:-claude-recluse-$(basename "$HERE"):latest}"
 
 # Build the Java image if it isn't present yet. scripts/build.sh ensures the
 # gateway + base images exist first (it skips any already built), so the
@@ -36,6 +36,6 @@ fi
 
 exec "$ROOT/scripts/start.sh" \
     --image "$JAVA_IMAGE" \
-    --volume "claude-java-m2:/home/claude/.m2" \
-    --volume "claude-java-gradle:/home/claude/.gradle" \
+    --volume "claude-recluse-java-m2:/home/claude/.m2" \
+    --volume "claude-recluse-java-gradle:/home/claude/.gradle" \
     "$@"

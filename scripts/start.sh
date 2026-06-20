@@ -53,24 +53,24 @@ export MSYS2_ARG_CONV_EXCL='*'
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 # --- Names & defaults (override via environment) ------------------------------
-# Core image names. Language images (claude-sandbox-java/rust/node) own their
+# Core image names. Language images (claude-recluse-java/rust/node) own their
 # image name and build logic in images/claude/<lang>/run.sh.
-GATEWAY_IMAGE="${GATEWAY_IMAGE:-claude-sandbox-gateway:latest}"
-BASE_IMAGE="${BASE_IMAGE:-claude-sandbox:latest}"
+GATEWAY_IMAGE="${GATEWAY_IMAGE:-claude-recluse-gateway:latest}"
+BASE_IMAGE="${BASE_IMAGE:-claude-recluse:latest}"
 
 # Per-instance resource name prefixes; the instance id is appended at runtime so
 # parallel launches never collide. Each instance gets its own user-defined bridge
-# (claude-net-<id>) - required for Docker's embedded DNS (127.0.0.11), which the
-# agent relies on for name resolution.
-GATEWAY_PREFIX="${GATEWAY_PREFIX:-claude-gateway}"
-FWINIT_PREFIX="${FWINIT_PREFIX:-claude-firewall-init}"
-CLAUDE_PREFIX="${CLAUDE_PREFIX:-claude-agent}"
-NET_PREFIX="${NET_PREFIX:-claude-net}"
+# (claude-recluse-net-<id>) - required for Docker's embedded DNS (127.0.0.11),
+# which the agent relies on for name resolution.
+GATEWAY_PREFIX="${GATEWAY_PREFIX:-claude-recluse-gateway}"
+FWINIT_PREFIX="${FWINIT_PREFIX:-claude-recluse-firewall-init}"
+CLAUDE_PREFIX="${CLAUDE_PREFIX:-claude-recluse-agent}"
+NET_PREFIX="${NET_PREFIX:-claude-recluse-net}"
 HOST_ALIAS="${HOST_ALIAS:-host.docker.internal}"
 
 # Docker label keys used to discover instances and their roles.
-LABEL_INSTANCE="claude.sandbox.instance"
-LABEL_ROLE="claude.sandbox.role"
+LABEL_INSTANCE="claude.recluse.instance"
+LABEL_ROLE="claude.recluse.role"
 
 log()  { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 die()  { printf '\033[1;31m[error]\033[0m %s\n' "$*" >&2; exit 1; }
@@ -286,14 +286,14 @@ declare -a CLAUDE_ARGS=(
     --read-only
     --tmpfs /tmp:rw,nosuid,size=512m,mode=1777
     --tmpfs /run:rw,nosuid,size=64m,mode=1777
-    --tmpfs /etc/claude-sandbox:rw,nosuid,size=1m,mode=1777
+    --tmpfs /etc/claude-recluse:rw,nosuid,size=1m,mode=1777
     # Writable $HOME on the read-only rootfs. Persistent state and caches are
     # layered on top as named volumes (.claude, .m2, .npm, .cargo/registry, ...);
     # everything else in HOME is scratch and was already ephemeral (--rm).
     --tmpfs /home/claude:rw,nosuid,size=512m,mode=1777
     ${ENV_FILE:+--env-file "$ENV_FILE"}
     "${MOUNTS[@]}"
-    -v claude-config:/home/claude/.claude
+    -v claude-recluse-config:/home/claude/.claude
     -e "CLAUDE_TO_HOST_PORTS=$c2h_join"
     -e "CLAUDE_TO_HOST_LABELS=$c2h_labels"
 )

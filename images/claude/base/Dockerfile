@@ -13,7 +13,7 @@
 # You attach to it interactively with `docker run -it` (see scripts/start.sh),
 # or open extra shells with `docker exec` (scripts/shell.sh).
 #
-# Built as: claude-sandbox:latest
+# Built as: claude-recluse:latest
 FROM node:22-bookworm-slim
 
 ARG CLAUDE_UID=1000
@@ -45,7 +45,7 @@ RUN set -eux; \
 # env snapshot to a tmpfs; this static loader sources it for every login shell.
 RUN printf '%s\n' \
     '# Load the container env snapshot written by the entrypoint (tmpfs).' \
-    '[ -r /run/claude-sandbox/env.sh ] && . /run/claude-sandbox/env.sh' \
+    '[ -r /run/claude-recluse/env.sh ] && . /run/claude-recluse/env.sh' \
     > /etc/profile.d/10-container-env.sh \
     && chmod 0644 /etc/profile.d/10-container-env.sh
 

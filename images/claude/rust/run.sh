@@ -19,8 +19,8 @@ export MSYS2_ARG_CONV_EXCL='*'
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$HERE"; while [[ "$ROOT" != "/" && ! -f "$ROOT/scripts/build.sh" ]]; do ROOT="$(dirname "$ROOT")"; done
 
-BASE_IMAGE="${BASE_IMAGE:-claude-sandbox:latest}"
-RUST_IMAGE="${RUST_IMAGE:-claude-sandbox-$(basename "$HERE"):latest}"
+BASE_IMAGE="${BASE_IMAGE:-claude-recluse:latest}"
+RUST_IMAGE="${RUST_IMAGE:-claude-recluse-$(basename "$HERE"):latest}"
 
 # Build the Rust image if it isn't present yet. scripts/build.sh ensures the
 # gateway + base images exist first (it skips any already built), so the
@@ -35,5 +35,5 @@ fi
 
 exec "$ROOT/scripts/start.sh" \
     --image "$RUST_IMAGE" \
-    --volume "claude-rust-cargo:/home/claude/.cargo/registry" \
+    --volume "claude-recluse-rust-cargo:/home/claude/.cargo/registry" \
     "$@"

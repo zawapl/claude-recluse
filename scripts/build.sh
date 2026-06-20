@@ -11,8 +11,8 @@ export MSYS2_ARG_CONV_EXCL='*'
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 # Core image names (override via environment).
-GATEWAY_IMAGE="${GATEWAY_IMAGE:-claude-sandbox-gateway:latest}"
-BASE_IMAGE="${BASE_IMAGE:-claude-sandbox:latest}"
+GATEWAY_IMAGE="${GATEWAY_IMAGE:-claude-recluse-gateway:latest}"
+BASE_IMAGE="${BASE_IMAGE:-claude-recluse:latest}"
 
 log()  { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 

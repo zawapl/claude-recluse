@@ -1,4 +1,4 @@
-# Claude Sandbox
+# Claude Recluse
 
 Run the Claude Code agent in an isolated Docker container that reaches the
 internet through a separate **gateway** container. The container gets normal
@@ -109,12 +109,15 @@ When exactly one instance is running, `shell.sh` and `stop.sh` target it
 automatically and the id is optional; with several running they list the ids and
 ask you to pass one. All instances share the same auth and cache volumes.
 
-Pre-build images explicitly if you prefer (optional):
+Pre-build the core images explicitly if you prefer (optional):
 
 ```bash
-scripts/build.sh all        # gateway + base + java + rust + node
-scripts/build.sh rust       # a single image (and its base)
+scripts/build.sh        # builds the gateway + base images that are missing
 ```
+
+`build.sh` takes no arguments and only builds the core images (skipping any
+already present). The language images are built on demand by their own
+`images/claude/<lang>/run.sh` on first launch.
 
 ## The language launchers
 
@@ -138,12 +141,12 @@ File formats are documented inline in `config/examples/`.
 
 Each image folder is self-contained. To add, say, Go:
 
-1. `images/claude/go/Dockerfile` - `FROM claude-sandbox:latest`, install the
+1. `images/claude/go/Dockerfile` - `FROM claude-recluse:latest`, install the
    toolchain, point its cache at a path under `/home/claude`.
 2. `images/claude/go/run.sh` - copy an existing `run.sh`. It is self-contained:
-   it derives `GO_IMAGE` (default `claude-sandbox-go:latest`), builds the image
+   it derives `GO_IMAGE` (default `claude-recluse-go:latest`), builds the image
    on demand if missing (running `scripts/build.sh` first for the base), then
-   `exec`s `start.sh` with `--image` and `--volume claude-go-cache:/home/claude/go/pkg/mod`.
+   `exec`s `start.sh` with `--image` and `--volume claude-recluse-go-cache:/home/claude/go/pkg/mod`.
 
 No edits to `scripts/` are needed - the shared scripts stay language-agnostic.
 
@@ -154,7 +157,7 @@ inherited from the base.
 
 Claude Code auth happens **interactively in the terminal**: run `claude` in the
 container shell and complete the login flow once. It's stored on the
-`claude-config` volume and reused on every later run - no API key needed.
+`claude-recluse-config` volume and reused on every later run - no API key needed.
 
 The `--env` file is for **application** variables your tasks need
 (`DATABASE_URL`, `SPRING_PROFILES_ACTIVE`, ...). They're injected into the
@@ -207,22 +210,22 @@ All forwarding goes through the gateway.
   (which shares the agent's network namespace) that forwards to the host. It
   shows up in `ss -tlnp` / `lsof -i`, so the port is obviously in use rather than
   silently NAT'd. The full list - with the labels above - is written to
-  `/etc/claude-sandbox/host-services` (also pointed to by
-  `$CLAUDE_SANDBOX_HOST_SERVICES`), so an agent finds it whether it probes
+  `/etc/claude-recluse/host-services` (also pointed to by
+  `$CLAUDE_RECLUSE_HOST_SERVICES`), so an agent finds it whether it probes
   sockets or reads context.
 
 ## Persistence - volumes, not bind mounts
 
 State lives on **named Docker volumes**:
 
-- `claude-config` -> `/home/claude/.claude` (`CLAUDE_CONFIG_DIR`): login,
+- `claude-recluse-config` -> `/home/claude/.claude` (`CLAUDE_CONFIG_DIR`): login,
   sessions, projects, settings. **Shared across all language sandboxes**, so
   you authenticate once.
 - Per-language caches, each on **its own dedicated volume**, separate from the
   Claude config:
-  - Java: `claude-java-m2` -> `~/.m2`, `claude-java-gradle` -> `~/.gradle`
-  - Rust: `claude-rust-cargo` -> `~/.cargo/registry`
-  - Node: `claude-node-npm` -> `~/.npm`
+  - Java: `claude-recluse-java-m2` -> `~/.m2`, `claude-recluse-java-gradle` -> `~/.gradle`
+  - Rust: `claude-recluse-rust-cargo` -> `~/.cargo/registry`
+  - Node: `claude-recluse-node-npm` -> `~/.npm`
 
 Named volumes are used (rather than host bind mounts) because Docker Desktop
 manages their ownership cleanly, they're portable, and they keep managed agent
@@ -233,8 +236,9 @@ network but always keeps the named volumes (they're shared across instances). To
 reset auth/caches, remove the volumes by hand once everything is stopped:
 
 ```bash
-docker volume rm claude-config \
-  claude-java-m2 claude-java-gradle claude-rust-cargo claude-node-npm
+docker volume rm claude-recluse-config \
+  claude-recluse-java-m2 claude-recluse-java-gradle \
+  claude-recluse-rust-cargo claude-recluse-node-npm
 ```
 
 ## Why scripts + `docker run` (not Compose)
