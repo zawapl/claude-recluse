@@ -23,5 +23,8 @@ RUN corepack enable \
 ENV NPM_CONFIG_CACHE=/home/claude/.npm
 RUN mkdir -p /home/claude/.npm && chown -R claude:claude /home/claude/.npm
 
+ENV PNPM_HOME=/home/claude/.pnpm-store
+RUN mkdir -p /home/claude/.pnpm-store && chown -R claude:claude /home/claude/.pnpm-store
+
 WORKDIR /workspace
 # ENTRYPOINT / CMD inherited from the base image.

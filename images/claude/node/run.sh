@@ -35,4 +35,5 @@ fi
 exec "$ROOT/scripts/start.sh" \
     --image "$NODE_IMAGE" \
     --volume "claude-recluse-node-npm:/home/claude/.npm" \
+    --volume "claude-recluse-node-pnpm:/home/claude/.pnpm-store" \
     "$@"
