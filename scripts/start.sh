@@ -298,7 +298,7 @@ if [[ ${#HOSTS_ENTRY_SPECS[@]} -gt 0 ]]; then
     MOUNTS+=(-v "$(to_docker_path "$HOSTS_FILE"):/etc/hosts:ro")
 fi
 
-declare -a ENV_ARGS=()
+declare -a ENV_ARGS=(-e "CLAUDE_CODE_DISABLE_MOUSE_CLICKS=true")
 for spec in "${ENV_SPECS[@]}"; do ENV_ARGS+=(-e "$spec"); done
 
 # --- Start the gateway: unprivileged owner of the shared network namespace ----
