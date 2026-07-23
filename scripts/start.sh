@@ -57,6 +57,10 @@
 #   host_entries:
 #     - myserver:192.168.1.100
 #
+# Default env vars for the agent container are read from .env at the repo
+# root, if present (gitignored; copy .env.example to get started). -e flags
+# and config-file env: entries are applied after, so they override .env.
+#
 # Note: nounset (-u) is intentionally NOT set - macOS ships bash 3.2, where
 # expanding an empty array under `set -u` aborts the script.
 set -eo pipefail
@@ -298,7 +302,22 @@ if [[ ${#HOSTS_ENTRY_SPECS[@]} -gt 0 ]]; then
     MOUNTS+=(-v "$(to_docker_path "$HOSTS_FILE"):/etc/hosts:ro")
 fi
 
-declare -a ENV_ARGS=(-e "CLAUDE_CODE_DISABLE_MOUSE_CLICKS=true")
+# Default env vars for the agent container come from .env at the repo root
+# (gitignored; see .env.example) so they're overridable per-checkout without
+# editing this script. --env/-e flags and config-file `env:` entries are
+# appended after, so they win over .env on duplicate keys (docker run applies
+# -e flags in order, last one wins).
+declare -a ENV_ARGS=()
+ENV_FILE="$ROOT/.env"
+if [[ -f "$ENV_FILE" ]]; then
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        line="${line%$'\r'}"            # strip Windows CR
+        line="${line%%#*}"              # strip comments
+        line="${line%"${line##*[! ]}"}" # rtrim
+        [[ -z "$line" ]] && continue
+        ENV_ARGS+=(-e "$line")
+    done < "$ENV_FILE"
+fi
 for spec in "${ENV_SPECS[@]}"; do ENV_ARGS+=(-e "$spec"); done
 
 # --- Start the gateway: unprivileged owner of the shared network namespace ----
@@ -382,4 +401,4 @@ fi
 
 # Interactive: attach to the agent. When this returns - or the script is signalled
 # - the EXIT trap installed above tears the sandbox down (volumes are kept).
-docker run -it --rm "${CLAUDE_ARGS[@]}" "$IMAGE" claude
+docker run -it --rm "${CLAUDE_ARGS[@]}" "$IMAGE" claude --dangerously-skip-permissions
