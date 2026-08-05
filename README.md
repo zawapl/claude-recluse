@@ -64,6 +64,9 @@ images/claude/rust/run.sh --mount ~/code/my-crate:/workspace/crate --publish 808
 # Node — mix: config file base + inline override
 images/claude/node/run.sh --config-file ./config/examples/sandbox.yaml \
                            --mount ~/code/app:/workspace/app --publish 3000:3000
+
+# Python — inline flags
+images/claude/python/run.sh --mount ~/code/my-app:/workspace/app --publish 8000:8000
 ```
 
 Any of these boots the gateway and drops you straight into an interactive
@@ -221,6 +224,7 @@ State lives on **named Docker volumes**:
   - Java: `claude-recluse-java-m2` -> `~/.m2`, `claude-recluse-java-gradle` -> `~/.gradle`
   - Rust: `claude-recluse-rust-cargo` -> `~/.cargo/registry`
   - Node: `claude-recluse-node-npm` -> `~/.npm`
+  - Python: `claude-recluse-python-pip` -> `~/.cache/pip`, `claude-recluse-python-uv` -> `~/.cache/uv`
 
 Named volumes are used (rather than host bind mounts) because Docker Desktop
 manages their ownership cleanly, they're portable, and they keep managed agent
@@ -233,7 +237,8 @@ reset auth/caches, remove the volumes by hand once everything is stopped:
 ```bash
 docker volume rm claude-recluse-config \
   claude-recluse-java-m2 claude-recluse-java-gradle \
-  claude-recluse-rust-cargo claude-recluse-node-npm
+  claude-recluse-rust-cargo claude-recluse-node-npm \
+  claude-recluse-python-pip claude-recluse-python-uv
 ```
 
 ## Why scripts + `docker run` (not Compose)
@@ -286,5 +291,6 @@ would need regenerating on every run to do the same.
         |   `-- entrypoint.sh
         |-- java/            # Dockerfile + run.sh
         |-- rust/            # Dockerfile + run.sh
-        `-- node/            # Dockerfile + run.sh
+        |-- node/            # Dockerfile + run.sh
+        `-- python/          # Dockerfile + run.sh
 ```

@@ -14,7 +14,7 @@ scripts/build.sh              # builds the gateway + base images that are missin
 
 `build.sh` takes no arguments and builds only the core images that are missing,
 skipping any already present (remove an image with `docker rmi` to force a
-rebuild). Language images (java/rust/node) are built on demand by their own
+rebuild). Language images (java/rust/node/python) are built on demand by their own
 launcher (`images/claude/<lang>/run.sh`), which also auto-builds the
 base/gateway via `build.sh` if they are missing on first launch.
 
