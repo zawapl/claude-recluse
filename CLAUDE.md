@@ -24,7 +24,7 @@ Each language has its own launcher that wraps `scripts/start.sh`:
 
 ```bash
 images/claude/java/run.sh  --mount ~/code/app:/workspace/app --publish 8080:8080
-images/claude/rust/run.sh  --config-file ./config/examples/sandbox.yaml
+images/claude/rust/run.sh  --config-file ./examples/config.yaml
 images/claude/node/run.sh  --env DATABASE_URL=jdbc:postgresql://localhost:5432/app
 ```
 
@@ -98,7 +98,7 @@ There is no `scripts/_lib.sh`: each script (`start.sh`, `stop.sh`, `shell.sh`, `
 - `claude-recluse-config` → `/home/claude/.claude` — auth, sessions, settings; shared across all language sandboxes
 - `claude-recluse-java-m2`, `claude-recluse-java-gradle`, `claude-recluse-rust-cargo`, `claude-recluse-node-npm` — per-language build caches
 
-### Config file format (`config/examples/sandbox.yaml`)
+### Config file format (`examples/config.yaml`)
 
 `--config-file` is repeatable. All flags and config files are processed in the order they appear on the command line: for scalar keys (`image`, `detach`) the last occurrence wins; for list keys (`env`, `mounts`, `publish`, `tunnels`, `volumes`, `host_entries`) items accumulate in order.
 

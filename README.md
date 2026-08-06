@@ -17,13 +17,13 @@ Built for **Docker Desktop** (macOS / Windows / Linux).
             |                          |   network namespace)     |
             |   +--------------------- | ----------------------+  |
             |   |  gateway netns       v        firewall-init  |  |
-            |   |  +-----------+   +----------+  (one-shot,     |  |
-            |   |  |  claude   |-->| iptables |   NET_ADMIN,    |--+--> internet
-            |   |  |  agent    |   |  filter  |   then exits)   |  |  (TCP, any host)
-            |   |  +-----------+   +----------+                 |  |
-            |   +-----------------------------------------------+  |
+            |   |  +-----------+   +----------+  (one-shot,    |  |
+            |   |  |  claude   |-->| iptables |   NET_ADMIN,   |--+--> internet
+            |   |  |  agent    |   |  filter  |   then exits)  |  |  (TCP, any host)
+            |   |  +-----------+   +----------+                |  |
+            |   +----------------------------------------------+  |
             |      host ports: only those forwarded               |
-            |      mounts: your dirs   volumes: ~/.claude, caches  |
+            |      mounts: your dirs   volumes: ~/.claude, caches |
             +-----------------------------------------------------+
 ```
 
@@ -51,20 +51,33 @@ chmod +x scripts/*.sh images/gateway/entrypoint.sh \
 
 ## Quick start
 
+The simplest way to try it out: mount this repo itself and boot the base image.
+
+```bash
+# Simplest option — mounts this repo and uses examples/config.yaml
+examples/run.sh
+```
+
 Each language has its **own launcher next to its Dockerfile**. They all accept
 the same options and auto-build any missing image.
 
 ```bash
 # Java — using a config file for all options
-images/claude/java/run.sh --config-file ./config/examples/sandbox.yaml
+images/claude/java/run.sh --config-file ./examples/config.yaml
+```
 
+```bash
 # Rust — inline flags
 images/claude/rust/run.sh --mount ~/code/my-crate:/workspace/crate --publish 8080:8080
+```
 
+```bash
 # Node — mix: config file base + inline override
-images/claude/node/run.sh --config-file ./config/examples/sandbox.yaml \
+images/claude/node/run.sh --config-file ./examples/config.yaml \
                            --mount ~/code/app:/workspace/app --publish 3000:3000
+```
 
+```bash
 # Python — inline flags
 images/claude/python/run.sh --mount ~/code/my-app:/workspace/app --publish 8000:8000
 ```
@@ -121,7 +134,7 @@ scripts/build.sh        # builds the gateway + base images that are missing
 already present). The language images are built on demand by their own
 `images/claude/<lang>/run.sh` on first launch.
 
-## The language launchers
+## Run arguments
 
 `images/claude/<lang>/run.sh` is a thin wrapper over the generic
 `scripts/start.sh`; it selects the right image and attaches that language's
@@ -129,7 +142,7 @@ dedicated cache volume(s). Options accepted by all of them:
 
 | Option | Meaning |
 |---|---|
-| `--config-file FILE` | YAML config file. Repeatable; processed in order with other flags — last write wins on scalars, lists accumulate. See `config/examples/sandbox.yaml`. |
+| `--config-file FILE` | YAML config file. Repeatable; processed in order with other flags — last write wins on scalars, lists accumulate. See `examples/config.yaml`. |
 | `--mount H:C[:ro]` / `-m` | Bind-mount a host directory into the agent (repeatable) |
 | `--publish H:C[/proto]` / `-p` | Publish an agent port to the host (repeatable) |
 | `--tunnel G:H[/proto][`\|`label]` / `-t` | Tunnel a host service into the agent (repeatable) |
@@ -137,7 +150,7 @@ dedicated cache volume(s). Options accepted by all of them:
 | `--hosts-entry HOSTNAME:IP` / `-H` | Add a custom /etc/hosts entry in the agent (repeatable) |
 | `--image IMG` / `-i` | Override the Docker image (set automatically by language launchers) |
 | `--volume NAME:PATH` / `-v` | Extra named volume to mount (repeatable) |
-| `--config-file FILE` / `-c` | YAML config file. Repeatable; processed in order with other flags — last write wins on scalars, lists accumulate. See `config/examples/sandbox.yaml`. |
+| `--config-file FILE` / `-c` | YAML config file. Repeatable; processed in order with other flags — last write wins on scalars, lists accumulate. See `examples/config.yaml`. |
 | `--detach` / `-d` | Run in the background instead of attaching interactively |
 
 The YAML config supports all inline options; use it to share a common setup across runs. Multiple `--config-file` flags are allowed and are processed in order alongside other flags — later occurrences win on scalars, lists accumulate.
@@ -267,30 +280,3 @@ would need regenerating on every run to do the same.
   firewall is reapplied.
 - Bind-mounted directories are fully readable/writable by the agent unless you
   add `:ro`. Mount only what the task needs.
-
-## Layout
-
-```
-.
-|-- scripts/                 # self-contained scripts (gateway + firewall + agent)
-|   |-- build.sh             # build images
-|   |-- start.sh             # generic launcher (docker run -it)
-|   |-- shell.sh             # extra shell into a running instance (docker exec)
-|   `-- stop.sh              # stop an instance: stop.sh [<instance-id>]
-|-- config/
-|   `-- examples/            # sandbox.yaml (config template)
-|-- examples/                # ready-to-run launch examples (e.g. claude-here.sh)
-`-- images/                  # each folder = a self-contained image + its scripts
-    |-- gateway/             # netns owner + firewall image
-    |   |-- Dockerfile
-    |   |-- entrypoint.sh     # unprivileged: socat host-service listeners
-    |   `-- firewall-init.sh  # one-shot: installs iptables, then exits
-    `-- claude/
-        |-- base/            # generic base (Node + Claude Code)
-        |   |-- Dockerfile
-        |   `-- entrypoint.sh
-        |-- java/            # Dockerfile + run.sh
-        |-- rust/            # Dockerfile + run.sh
-        |-- node/            # Dockerfile + run.sh
-        `-- python/          # Dockerfile + run.sh
-```

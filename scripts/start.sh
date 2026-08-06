@@ -41,7 +41,7 @@
 #                                         firewall is installed once at launch, so after a
 #                                         host/Docker restart you must re-run this launcher.
 #
-# Config file format (YAML, see config/examples/sandbox.yaml):
+# Config file format (YAML, see examples/config.yaml):
 #   image: my-image
 #   detach: true
 #   env:

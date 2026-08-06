@@ -1,6 +1,6 @@
 # Example config file for claude-recluse.
-# Pass with: scripts/start.sh --config-file config/examples/sandbox.yaml
-# (or via a language launcher: images/claude/node/run.sh --config-file sandbox.yaml)
+# Pass with: scripts/start.sh --config-file examples/config.yaml
+# (or via a language launcher: images/claude/node/run.sh --config-file config.yaml)
 #
 # All keys are optional. Inline flags take priority over values here.
 # Lists (mounts, publish, tunnels, volumes, host_entries) are unioned: config
