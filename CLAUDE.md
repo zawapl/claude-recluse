@@ -81,7 +81,7 @@ Egress NAT to the internet is **not** done by the gateway any more — Docker ma
 
 ### Claude container (`images/claude/base/`)
 
-`entrypoint.sh` runs as the unprivileged `claude` user (the launcher passes `--user 1000:1000`; no `gosu`, no `sudo`) and only does filesystem work, since networking is owned by the gateway:
+`entrypoint.sh` runs as the unprivileged `claude` user (the launcher passes `--user "$CLAUDE_UID:$CLAUDE_GID"`, defaulting to the invoking host user's `id -u`/`id -g` so bind-mounted files it writes are owned by you; `build.sh` bakes the same uid/gid into the image via the `CLAUDE_UID`/`CLAUDE_GID` build-args so `$HOME` and the named-volume seed dirs match. No `gosu`, no `sudo`) and only does filesystem work, since networking is owned by the gateway:
 1. Write the forwarded-host-service manifest to `/etc/claude-recluse/host-services` (a tmpfs) and export `$CLAUDE_RECLUSE_HOST_SERVICES`
 2. Snapshot the container env into `/run/claude-recluse/env.sh` (tmpfs), which the baked `/etc/profile.d/10-container-env.sh` loader sources so login shells and `docker exec` shells match
 

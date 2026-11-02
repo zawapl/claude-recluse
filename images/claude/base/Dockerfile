@@ -31,9 +31,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Claude Code CLI (npm delivery; Node 18+ required).
 RUN npm install -g @anthropic-ai/claude-code@latest && npm cache clean --force
 
-# Non-root user. The node base already occupies uid/gid 1000, so free it first.
-# No sudo: the agent runs with --cap-drop ALL + no-new-privileges, so there is
-# no privilege to escalate to anyway.
+# Non-root user at the invoking host's uid/gid (passed by scripts/build.sh so
+# bind-mounted files the agent writes are owned by you). The node base already
+# occupies uid/gid 1000, so if CLAUDE_UID/CLAUDE_GID collides with an existing
+# entry (e.g. the default 1000) we free it first; otherwise the delete is a
+# no-op. No sudo: the agent runs with --cap-drop ALL + no-new-privileges, so
+# there is no privilege to escalate to anyway.
 RUN set -eux; \
     if getent passwd "${CLAUDE_UID}" >/dev/null; then \
         userdel -r "$(getent passwd ${CLAUDE_UID} | cut -d: -f1)" 2>/dev/null || true; fi; \

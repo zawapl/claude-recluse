@@ -14,6 +14,14 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 GATEWAY_IMAGE="${GATEWAY_IMAGE:-claude-recluse-gateway:latest}"
 BASE_IMAGE="${BASE_IMAGE:-claude-recluse:latest}"
 
+# Bake the agent's uid/gid to match the invoking host user (override via
+# environment) so files the agent writes into bind-mounts - and the named
+# volumes it seeds from the image - are owned by you, not a hardcoded 1000.
+# start.sh reads the same CLAUDE_UID/CLAUDE_GID defaults for its --user flag,
+# so the running user matches what was baked here.
+CLAUDE_UID="${CLAUDE_UID:-$(id -u)}"
+CLAUDE_GID="${CLAUDE_GID:-$(id -g)}"
+
 log()  { printf '\033[1;34m==>\033[0m %s\n' "$*"; }
 
 # Convert a bind-mount host path to the form Docker expects. Under Git Bash/MSYS
@@ -42,6 +50,9 @@ fi
 if docker image inspect "$BASE_IMAGE" >/dev/null 2>&1; then
     log "Base claude image ($BASE_IMAGE) already present, skipping"
 else
-    log "Building base claude image ($BASE_IMAGE)"
-    docker build -t "$BASE_IMAGE" "$(to_docker_path "$ROOT/images/claude/base")"
+    log "Building base claude image ($BASE_IMAGE) as uid:gid ${CLAUDE_UID}:${CLAUDE_GID}"
+    docker build \
+        --build-arg "CLAUDE_UID=$CLAUDE_UID" \
+        --build-arg "CLAUDE_GID=$CLAUDE_GID" \
+        -t "$BASE_IMAGE" "$(to_docker_path "$ROOT/images/claude/base")"
 fi

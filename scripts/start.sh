@@ -89,6 +89,13 @@ CLAUDE_PREFIX="${CLAUDE_PREFIX:-claude-recluse-agent}"
 NET_PREFIX="${NET_PREFIX:-claude-recluse-net}"
 HOST_ALIAS="${HOST_ALIAS:-host.docker.internal}"
 
+# Run the agent as the invoking host user (override via environment) so files it
+# writes into bind-mounts are owned by you, not a hardcoded 1000. These default
+# to the same values build.sh bakes into the image, so the running uid matches
+# the one that owns $HOME and the named-volume seed directories.
+CLAUDE_UID="${CLAUDE_UID:-$(id -u)}"
+CLAUDE_GID="${CLAUDE_GID:-$(id -g)}"
+
 # Docker label keys used to discover instances and their roles.
 LABEL_INSTANCE="claude.recluse.instance"
 LABEL_ROLE="claude.recluse.role"
@@ -368,7 +375,7 @@ declare -a CLAUDE_ARGS=(
     --label "${LABEL_INSTANCE}=${INSTANCE}"
     --label "${LABEL_ROLE}=agent"
     --network "container:${GATEWAY_NAME}"
-    --user 1000:1000
+    --user "${CLAUDE_UID}:${CLAUDE_GID}"
     --cap-drop ALL
     --security-opt no-new-privileges:true
     --read-only

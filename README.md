@@ -82,6 +82,11 @@ images/claude/node/run.sh --config-file ./examples/config.yaml \
 images/claude/python/run.sh --mount ~/code/my-app:/workspace/app --publish 8000:8000
 ```
 
+```bash
+# PHP — inline flags
+images/claude/php/run.sh --mount ~/code/my-app:/workspace/app --publish 8000:8000
+```
+
 Any of these boots the gateway and drops you straight into an interactive
 shell in the Claude container. There, start the agent and log in the first
 time:
@@ -238,6 +243,7 @@ State lives on **named Docker volumes**:
   - Rust: `claude-recluse-rust-cargo` -> `~/.cargo/registry`
   - Node: `claude-recluse-node-npm` -> `~/.npm`
   - Python: `claude-recluse-python-pip` -> `~/.cache/pip`, `claude-recluse-python-uv` -> `~/.cache/uv`
+  - PHP: `claude-recluse-php-composer` -> `~/.cache/composer`
 
 Named volumes are used (rather than host bind mounts) because Docker Desktop
 manages their ownership cleanly, they're portable, and they keep managed agent
@@ -251,7 +257,8 @@ reset auth/caches, remove the volumes by hand once everything is stopped:
 docker volume rm claude-recluse-config \
   claude-recluse-java-m2 claude-recluse-java-gradle \
   claude-recluse-rust-cargo claude-recluse-node-npm \
-  claude-recluse-python-pip claude-recluse-python-uv
+  claude-recluse-python-pip claude-recluse-python-uv \
+  claude-recluse-php-composer
 ```
 
 ## Why scripts + `docker run` (not Compose)
