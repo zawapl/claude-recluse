@@ -96,7 +96,7 @@ There is no `scripts/_lib.sh`: each script (`start.sh`, `stop.sh`, `shell.sh`, `
 ### Persistence (named volumes)
 
 - `claude-recluse-config` → `/home/claude/.claude` — auth, sessions, settings; shared across all language sandboxes
-- `claude-recluse-java-m2`, `claude-recluse-java-gradle`, `claude-recluse-rust-cargo`, `claude-recluse-node-npm` — per-language build caches
+- `claude-recluse-java-m2`, `claude-recluse-java-gradle`, `claude-recluse-rust-cargo`, `claude-recluse-node-npm`, `claude-recluse-godot-data` — per-language build caches
 
 ### Config file format (`examples/config.yaml`)
 

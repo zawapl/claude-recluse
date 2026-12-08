@@ -46,9 +46,13 @@ fi
 # fail with a listing when the choice is ambiguous (none / several running).
 if [[ -z "$id" ]]; then
     # ids of instances whose agent container is currently running.
-    found="$(docker ps --filter "label=${LABEL_ROLE}=agent" \
-        --format "{{index .Labels \"${LABEL_INSTANCE}\"}}" 2>/dev/null \
-        | sed '/^$/d' | sort -u)"
+    # Capture docker's stderr too: under `set -eo pipefail` a failing `docker ps`
+    # would otherwise abort the script silently.
+    if ! listing="$(docker ps --filter "label=${LABEL_ROLE}=agent" \
+        --format "{{.Label \"${LABEL_INSTANCE}\"}}" 2>&1)"; then
+        die "'docker ps' failed:"$'\n'"$listing"
+    fi
+    found="$(printf '%s\n' "$listing" | sed '/^$/d' | sort -u)"
 
     count="$(printf '%s\n' "$found" | sed '/^$/d' | grep -c . || true)"
 
